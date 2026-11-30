@@ -149,3 +149,24 @@ describe("一覧のページ送り(#124 E)", () => {
     expect(sent.filter((s) => s.url.includes("nextPageToken")).length).toBe(2); // 2ページ取った
   });
 });
+
+describe("圧縮の切替後のミラー(#140)", () => {
+  it("切り替えたら、旧形式のミラーへ書き続けない", async () => {
+    fileExists = true; // 旧形式(.json.gz)のミラーがある
+    const t = await connectedTarget();
+    t.setCompress(true);
+    await t.writeMirror({ count: 1, toJson: () => '[{"id":"a"}]' });
+    expect(sent.some((s) => s.method === "PATCH" && s.url.includes("/existing?"))).toBe(true);
+
+    // 圧縮なしへ切り替える。新形式(.json)のミラーはまだ無い
+    fileExists = false;
+    t.setCompress(false);
+    sent = [];
+    await t.writeMirror({ count: 1, toJson: () => '[{"id":"a"}]' });
+    // 旧ファイルを PATCH すると、その後 removeStaleMirror がそれをゴミ箱へ移し、
+    // 以後の控えがゴミ箱の中へ書かれ続ける。新しい名前で作り直すこと
+    expect(sent.some((s) => s.url.includes("/existing"))).toBe(false);
+    const created = sent.find((s) => s.url.includes("uploadType=multipart"));
+    expect(effectiveType(created!)).toBe("application/json");
+  });
+});

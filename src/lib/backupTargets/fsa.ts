@@ -205,8 +205,15 @@ export class FsaBackupTarget implements BackupTarget {
   ): Promise<void> {
     const file = await dir.getFileHandle(name, { create: true });
     const w = await file.createWritable();
-    await w.write(data);
-    await w.close();
+    try {
+      await w.write(data);
+      await w.close();
+    } catch (e) {
+      // 途中で落ちたら一時ファイルを捨てて、本体を元のまま残す(#140)。
+      // 開いたままにすると、次の createWritable が前のロックに当たることがある
+      await w.abort().catch(() => {});
+      throw e;
+    }
   }
 
   /** 保管形式に合わせて中身を作る。圧縮するときは書く前に読み戻せることを確かめる */

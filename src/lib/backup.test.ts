@@ -4,7 +4,7 @@
 //   ここが守るのは「壊れたデータを控えへ焼き付けない」「古い世代が確実に消える」の2点。
 // ==============================================================
 import { describe, it, expect } from "vitest";
-import { expiredDailyDates, guardReason } from "./backup";
+import { expiredDailyDates, failureDetail, guardReason, writeFailureMessage } from "./backup";
 import { dailyFileDate, dailyFileName, mirrorFileName } from "./backupTargets/types";
 
 describe("guardReason(サニティガード)", () => {
@@ -111,5 +111,44 @@ describe("ファイル名の規約", () => {
   it("接頭辞に正規表現の特殊文字が入っても誤爆しない", () => {
     expect(dailyFileDate("work.list", "workXlist-2026-08-30.json")).toBeNull();
     expect(dailyFileDate("work.list", "work.list-2026-08-30.json")).toBe("2026-08-30");
+  });
+});
+
+describe("書き込み失敗の理由(#140)", () => {
+  it("DOMException は種類(name)と理由を出す", () => {
+    const e = new DOMException("The request is not allowed.", "NotAllowedError");
+    expect(failureDetail(e)).toBe("NotAllowedError: The request is not allowed.");
+  });
+
+  it("message が空の DOMException でも種類は残す", () => {
+    expect(failureDetail(new DOMException("", "InvalidStateError"))).toBe("InvalidStateError");
+  });
+
+  it("ただの Error は理由だけ出す(Error: を付けない)", () => {
+    expect(failureDetail(new Error("圧縮した控えを展開できませんでした"))).toBe(
+      "圧縮した控えを展開できませんでした"
+    );
+  });
+
+  it("TypeError は種類も出す", () => {
+    expect(failureDetail(new TypeError("Failed to fetch"))).toBe("TypeError: Failed to fetch");
+  });
+
+  it("理由が取れないものは空", () => {
+    expect(failureDetail(undefined)).toBe("");
+    expect(failureDetail(null)).toBe("");
+    expect(failureDetail(42)).toBe("");
+  });
+
+  it("表示文に段階と理由を添える", () => {
+    expect(writeFailureMessage("最新の控え", new DOMException("blocked", "AbortError"))).toBe(
+      "バックアップの書き込みに失敗しました(最新の控え: AbortError: blocked)"
+    );
+  });
+
+  it("理由が取れなくても段階は出す", () => {
+    expect(writeFailureMessage("日次の控え", undefined)).toBe(
+      "バックアップの書き込みに失敗しました(日次の控え)"
+    );
   });
 });

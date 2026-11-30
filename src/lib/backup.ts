@@ -186,6 +186,40 @@ export function clearBackupSnooze(): void {
 }
 
 // -------------------------------------------------------------
+// 失敗の理由(#140)
+// -------------------------------------------------------------
+/**
+ * 投げられたものから、画面に出せる短い理由を作る(取れなければ空文字)。
+ *
+ * 以前は理由を console.error にだけ出し、画面には「書き込みに失敗しました」としか
+ * 出していなかった。#140 では圧縮ありのときだけ失敗したが、Drive の拒否理由も、
+ * 圧縮検証の失敗理由も、ローカルフォルダの DOMException(NotAllowedError 等)も
+ * 同じ一文に潰れていて、どこで何が起きたのか画面から追えなかった。
+ *
+ * DOMException は name のほうに種類が入る(message はブラウザによって空のこともある)
+ * ので、ただの "Error" 以外なら name も添える。
+ */
+export function failureDetail(e: unknown): string {
+  if (typeof e === "string") return e.trim();
+  if (typeof e !== "object" || e === null) return "";
+  const name = typeof (e as { name?: unknown }).name === "string" ? (e as { name: string }).name : "";
+  const msg =
+    typeof (e as { message?: unknown }).message === "string"
+      ? (e as { message: string }).message.trim()
+      : "";
+  const typed = name && name !== "Error" ? name : "";
+  if (typed && msg) return `${typed}: ${msg}`;
+  return typed || msg;
+}
+
+/** 書き込み失敗の表示文。どの段階で落ちたかと、理由を添える */
+export function writeFailureMessage(step: string, e: unknown): string {
+  const detail = failureDetail(e);
+  const parts = [step, detail].filter(Boolean).join(": ");
+  return parts ? `バックアップの書き込みに失敗しました(${parts})` : "バックアップの書き込みに失敗しました";
+}
+
+// -------------------------------------------------------------
 // サニティガード
 // -------------------------------------------------------------
 /**
@@ -304,6 +338,8 @@ async function writeBackup(tasks: Task[], force: boolean): Promise<void> {
     return;
   }
 
+  // どの段階で落ちたかを失敗の表示に添える(#140)
+  let step = "権限の確認";
   try {
     if (!(await current.ensureWritable())) {
       // §3-5(#96): Drive のトークン失効は、まず「次のユーザー操作での無音取り直し」に
@@ -321,7 +357,9 @@ async function writeBackup(tasks: Task[], force: boolean): Promise<void> {
       return;
     }
     const body = bodyOf(tasks);
+    step = "最新の控え";
     await current.writeMirror(body);
+    step = "日次の控え";
     await current.writeDaily(body, todayStr());
     // ここまで来れば控えは取れている。以降の失敗で「失敗」と報告しない
     lastBackedUpCount.set(current.id, tasks.length);
@@ -330,13 +368,14 @@ async function writeBackup(tasks: Task[], force: boolean): Promise<void> {
     setState({ lastSuccessAt: nowHHMM(), problem: "", needsReconnect: false, offline: false });
     await cleanupRotation().catch((e) => console.error("古い世代の掃除に失敗しました", e));
   } catch (e) {
-    if (isOffline(e)) {
+    // ローカルフォルダは回線と無関係。TypeError を圏外と取り違えて黙らせない(#140)
+    if (current.id === "gdrive" && isOffline(e)) {
       // 圏外は異常ではない。復帰時に自動で書き直すので、警告は出さず状態だけ示す
       setState({ offline: true });
       return;
     }
-    console.error("バックアップの書き込みに失敗しました", e);
-    reportProblem("バックアップの書き込みに失敗しました");
+    console.error("バックアップの書き込みに失敗しました", step, e);
+    reportProblem(writeFailureMessage(step, e));
   }
 }
 
