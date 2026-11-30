@@ -6,6 +6,7 @@
 //   アプリ自身はクラウドを知らない(同期クライアントに任せる)。
 //   対応は Chromium系(Chrome/Edge)。非対応環境では supported=false。
 // ==============================================================
+import { staged } from "../errorDetail";
 import { decodeBackupBytes, gzipText, verifyGzipped } from "../gzip";
 import {
   type BackupBody,
@@ -203,11 +204,14 @@ export class FsaBackupTarget implements BackupTarget {
     name: string,
     data: string | Uint8Array
   ): Promise<void> {
-    const file = await dir.getFileHandle(name, { create: true });
-    const w = await file.createWritable();
+    // 段階ごとに名前を付けて、どこで落ちたかを表示に残す(#140)。
+    // close() は一時ファイル(.crswap)を本体へ差し替える段階で、ブラウザの安全性チェックや
+    // ウイルス対策・同期ソフトの介入を受けるのはここ。write() までとは原因の見当が違う
+    const file = await staged(`${name} を開く`, () => dir.getFileHandle(name, { create: true }));
+    const w = await staged(`${name} の書き込み開始`, () => file.createWritable());
     try {
-      await w.write(data);
-      await w.close();
+      await staged(`${name} への書き込み`, () => w.write(data));
+      await staged(`${name} の確定`, () => w.close());
     } catch (e) {
       // 途中で落ちたら一時ファイルを捨てて、本体を元のまま残す(#140)。
       // 開いたままにすると、次の createWritable が前のロックに当たることがある
@@ -219,10 +223,13 @@ export class FsaBackupTarget implements BackupTarget {
   /** 保管形式に合わせて中身を作る。圧縮するときは書く前に読み戻せることを確かめる */
   private async encode(body: BackupBody): Promise<string | Uint8Array> {
     if (!this.compress) return body.toJson(true);
-    const gz = await gzipText(body.toJson(false));
-    const reason = await verifyGzipped(gz, body.count);
-    if (reason) throw new Error(reason);
-    return gz;
+    // 圧縮・検証で落ちたのか、書き込みで落ちたのかを表示で区別する(#140)
+    return await staged("圧縮", async () => {
+      const gz = await gzipText(body.toJson(false));
+      const reason = await verifyGzipped(gz, body.count);
+      if (reason) throw new Error(reason);
+      return gz;
+    });
   }
 
   private requireDir(): FileSystemDirectoryHandle {
