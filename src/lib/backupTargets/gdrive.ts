@@ -128,6 +128,9 @@ export class GdriveBackupTarget implements BackupTarget {
   }
 
   setCompress(on: boolean): void {
+    // 覚えているミラーは旧形式のファイル。持ち越すと、新形式の中身を旧名のファイルへ
+    // 書き、それを removeStaleMirror がゴミ箱へ移し、以後はゴミ箱の中へ書き続ける(#140)
+    if (on !== this.compress) this.mirrorId = null;
     this.compress = on;
     ls()?.setItem(LS_COMPRESS, on ? "1" : "0");
   }
