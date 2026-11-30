@@ -96,6 +96,13 @@ describe("buildDiary / diaryToText", () => {
     expect(diaryToText(days)).toBe(`2026年10月10日(土)\n17:15頃 [📍](${MAP})`);
   });
 
+  it("位置なしで記録した場所(#146)は名前と時刻だけで出る", () => {
+    const days = buildDiary([
+      createTask({ title: "📍 東西線 大手町", date: "2026-10-10", actStart: "08:40", actEnd: "08:40", memos: ["位置情報なし", "", ""] }),
+    ]);
+    expect(diaryToText(days)).toBe("2026年10月10日(土)\n08:40頃 📍 東西線 大手町");
+  });
+
   it("📍 で始まってもマップのリンクが無ければ普通のタスク扱い", () => {
     const days = buildDiary([
       createTask({ title: "📍 手で付けた", date: "2026-10-10", actStart: "11:00", actEnd: "11:15" }),

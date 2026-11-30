@@ -6,6 +6,7 @@ import {
   formatAccuracy,
   formatCoords,
   geoErrorMessage,
+  locationFields,
   locationMemo,
   mapsUrl,
   resolveTitle,
@@ -80,6 +81,33 @@ describe("resolveTitle", () => {
 
   it("前後の空白は落とす", () => {
     expect(resolveTitle("  浅草寺  ", p)).toBe("📍 浅草寺");
+  });
+
+  it("位置が無くても入力した名前で記録できる(地下鉄など。#146)", () => {
+    expect(resolveTitle("📍 東西線 大手町", null)).toBe("📍 東西線 大手町");
+  });
+
+  it("位置も名前も無ければ「位置不明」にする(時刻は残る)", () => {
+    expect(resolveTitle("📍 ", null)).toBe("📍 位置不明");
+    expect(resolveTitle("", null)).toBe("📍 位置不明");
+  });
+});
+
+describe("位置なしの記録(#146)", () => {
+  it("メモに位置情報なしと理由を残す", () => {
+    expect(locationMemo(null, "時間がかかりすぎました")).toBe("位置情報なし(時間がかかりすぎました)");
+    expect(locationMemo(null)).toBe("位置情報なし");
+  });
+
+  it("位置が無ければリンクは空(飛ぶ先が無い)", () => {
+    expect(locationFields(null, "x")).toEqual({ memo: "位置情報なし(x)", links: [] });
+  });
+
+  it("位置があればメモに座標、リンクにマップURL", () => {
+    expect(locationFields(p)).toEqual({
+      memo: "35.710063, 139.810700 (±18m)",
+      links: [mapsUrl(p.lat, p.lng)],
+    });
   });
 });
 
