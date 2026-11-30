@@ -13,6 +13,7 @@ import { actMin, collectCategories, derivedStatus, planEnd } from "../lib/logic"
 import TaskActions, { type TaskActionHandlers } from "./TaskActions";
 import EditableCell, { type FinishReason } from "./EditableCell";
 import CategoryInput from "./CategoryInput";
+import ImportanceGuidePopover from "./ImportanceGuidePopover";
 import { parseLink } from "../lib/link";
 import {
   deadlineTextClass,
@@ -92,6 +93,8 @@ const COLW_DENSE:  (number | undefined)[] = [28, 56, 20, 22, 22, 22, undefined, 
 const COLW_NORMAL: (number | undefined)[] = [40, 78, 40, 68, 48, 84, undefined, 52, 72, 72, 60, 60, 48, 78, 116, 210];
 /** タスク名列のインデックス(チェックボックス列含む) */
 const TITLE_COL = 6;
+/** 重要度列のインデックス。見出しにマウスを乗せると運用ガイドを出す(#144) */
+const IMPORTANCE_COL = 4;
 /** タスク名列の最低幅。表全体の最低幅 = 固定列合計 + これ。これを下回ると横スクロール */
 const TITLE_MIN_DENSE = 180;
 const TITLE_MIN_NORMAL = 220;
@@ -322,7 +325,7 @@ export default function TaskTable({
           <tr>
             {headers.map((h, i) => (
               <th key={i} className={`${th} sticky top-0 z-10`}>
-                {h}
+                {i === IMPORTANCE_COL ? <ImportanceGuidePopover>{h}</ImportanceGuidePopover> : h}
               </th>
             ))}
           </tr>
