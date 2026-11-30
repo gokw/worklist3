@@ -156,8 +156,6 @@ interface Props {
   onViewDrive: () => void;
   /** 「ここにいる」記録を開く(Issue #86)。モバイルでのみ出す */
   onRecordLocation: () => void;
-  /** この環境で位置情報が使えるか(使えなければボタンを出さない) */
-  geoSupported: boolean;
   onChooseBackupDir: () => void;
   onReconnectBackupDir: () => void;
   onDisconnectBackupDir: () => void;
@@ -340,8 +338,8 @@ export default function Toolbar(p: Props) {
           </button>
 
           {/* 「ここにいる」記録(Issue #86)。出先で片手で押す機能なのでモバイルだけに出す。
-              位置情報が使えない環境では出さない */}
-          {p.compact && p.geoSupported && (
+              位置情報が使えない環境でも出す。位置は添え物で、無くても記録できる(#146) */}
+          {p.compact && (
             <button
               className={`${iconBtn} text-gray-700`}
               disabled={p.readOnly}

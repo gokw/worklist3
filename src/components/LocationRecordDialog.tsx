@@ -5,13 +5,18 @@
 //
 //   地名は自動では引かない(逆ジオコーディングはAPIキーと費用が要るため)。
 //   代わりに「🗺 マップで確認」で開いて、見た地名をその場で入力してもらう。
+//
+//   位置は「取れたら付ける」もの(#146)。地下鉄・屋内などで取れなくても、
+//   取得を待っている途中でも、記録ボタンはいつでも押せる。
+//   記録の時刻はボタンを押した時刻。位置が無い記録はメモにその理由を残す。
 // ==============================================================
 import { useEffect, useRef, useState } from "react";
 import { type GeoPoint, PIN, formatAccuracy, formatCoords, getCurrentPoint, mapsUrl } from "../lib/geo";
 
 interface Props {
   /** 記録する。タスク名は目印付きで確定済み */
-  onRecord: (title: string, point: GeoPoint) => void;
+  /** point が null なら位置なしの記録。reason はその理由(メモに残す) */
+  onRecord: (title: string, point: GeoPoint | null, reason?: string) => void;
   onClose: () => void;
 }
 
@@ -48,6 +53,14 @@ export default function LocationRecordDialog({ onRecord, onClose }: Props) {
   }, [onClose]);
 
   const acc = point ? formatAccuracy(point.accuracy) : "";
+  const acquiring = !point && !error;
+
+  /** いまある情報で記録する。位置が無ければ位置なしで(待たせない) */
+  const record = () => {
+    if (point) onRecord(title, point);
+    else onRecord(title, null, error || "取得を待たずに記録");
+  };
+  const recordLabel = point ? "記録する" : acquiring ? "位置を待たずに記録" : "位置なしで記録";
 
   return (
     <div
@@ -64,14 +77,15 @@ export default function LocationRecordDialog({ onRecord, onClose }: Props) {
         </p>
 
         {/* 位置の状態 */}
-        {!point && !error && (
+        {acquiring && (
           <p className="mb-3 rounded bg-gray-50 px-3 py-2 text-sm text-gray-600">
-            現在地を取得中…
+            現在地を取得中…(待たずに記録もできます)
           </p>
         )}
         {error && (
           <div className="mb-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
             <p>⚠ {error}</p>
+            <p className="mt-0.5 text-xs">位置なしでも、時刻と名前で記録できます。</p>
             <button
               className="mt-1.5 rounded border border-amber-400 px-2 py-0.5 text-xs font-semibold hover:bg-amber-100"
               onClick={acquire}
@@ -107,7 +121,7 @@ export default function LocationRecordDialog({ onRecord, onClose }: Props) {
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && point) onRecord(title, point);
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) record();
           }}
         />
 
@@ -119,11 +133,10 @@ export default function LocationRecordDialog({ onRecord, onClose }: Props) {
             キャンセル
           </button>
           <button
-            className="rounded bg-blue-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-300"
-            disabled={!point}
-            onClick={() => point && onRecord(title, point)}
+            className="rounded bg-blue-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-blue-700"
+            onClick={record}
           >
-            記録する
+            {recordLabel}
           </button>
         </div>
       </div>

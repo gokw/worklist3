@@ -9,6 +9,10 @@
 //   ・座標はメモ、マップURLはリンクという既存フィールドに収める。
 //     Task の構造を変えないので、バックアップ・インポート・他の画面は無変更で動く
 //
+//   ・位置情報は「あれば付ける」もの。取れなくても記録はできる(#146)。
+//     地下鉄・地下街・屋内・位置情報が使えない端末でも「いま・ここにいた」ことを
+//     残せないと目的を果たせないため。記録の本体は時刻と名前で、座標は添え物
+//
 //   位置の取得だけがブラウザAPIに依存する。それ以外は純粋関数でテスト対象。
 // ==============================================================
 
@@ -48,8 +52,15 @@ export function mapsUrl(lat: number, lng: number): string {
   return `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
 }
 
-/** メモに残す本文。座標と精度が後から分かればよい */
-export function locationMemo(p: GeoPoint): string {
+/** 位置なしで記録したとき、名前も無ければこれをタスク名にする */
+export const NO_POSITION_TITLE = "位置不明";
+
+/**
+ * メモに残す本文。座標と精度が後から分かればよい。
+ * 位置なしで記録したときは、その旨と理由を残す(後から「なぜ座標が無いか」が分かるように)。
+ */
+export function locationMemo(p: GeoPoint | null, reason?: string): string {
+  if (!p) return reason ? `位置情報なし(${reason})` : "位置情報なし";
   const acc = formatAccuracy(p.accuracy);
   return acc ? `${formatCoords(p.lat, p.lng)} (${acc})` : formatCoords(p.lat, p.lng);
 }
@@ -58,10 +69,17 @@ export function locationMemo(p: GeoPoint): string {
  * タスク名を決める。
  * 入力が空(目印だけ・空白だけ)なら座標を入れる。名前が無いと
  * 一覧で見分けが付かず、あとから地図で辿ることもできなくなるため。
+ * 位置も名前も無いときは「位置不明」にする(時刻だけは残る)。
  */
-export function resolveTitle(input: string, p: GeoPoint): string {
+export function resolveTitle(input: string, p: GeoPoint | null): string {
   const body = input.replace(/^📍\s*/, "").trim();
-  return body ? `${PIN} ${body}` : `${PIN} ${formatCoords(p.lat, p.lng)}`;
+  if (body) return `${PIN} ${body}`;
+  return p ? `${PIN} ${formatCoords(p.lat, p.lng)}` : `${PIN} ${NO_POSITION_TITLE}`;
+}
+
+/** 記録するタスクのメモとリンク。位置が無ければリンクは空(マップへ飛ぶ先が無い) */
+export function locationFields(p: GeoPoint | null, reason?: string): { memo: string; links: string[] } {
+  return { memo: locationMemo(p, reason), links: p ? [mapsUrl(p.lat, p.lng)] : [] };
 }
 
 /** 位置情報の取得失敗を、何をすればよいか分かる日本語にする */

@@ -78,7 +78,7 @@ import {
 } from "./lib/baton";
 import { readStartupAction, readUrlSettings, writeUrlSettings } from "./lib/urlParams";
 import { type UiOverride, useIsMobile } from "./lib/useIsMobile";
-import { type GeoPoint, geoSupported, locationMemo, mapsUrl, resolveTitle } from "./lib/geo";
+import { type GeoPoint, locationFields, resolveTitle } from "./lib/geo";
 import {
   getWriterState,
   requestTakeover,
@@ -970,9 +970,11 @@ export default function App() {
    * 開始も終了も現在時刻にして、その場で完了した記録として残す
    * (滞在時間を測るのではなく「そこにいた」ことを残すのが目的)。
    * 座標はメモ、マップURLはリンクに入れる。Task の構造は変えない。
+   * 位置が取れなかったとき(地下鉄・屋内など)も記録する。point は null で、
+   * メモに「位置情報なし(理由)」を残す(#146)。
    */
   const handleRecordLocation = useCallback(
-    (title: string, point: GeoPoint) => {
+    (title: string, point: GeoPoint | null, reason?: string) => {
       // 読み取り専用のとき upsert は黙って落ちる(#57/#91)。先に見ておかないと、
       // 何も追加されていないのに下の「追加しました」で成功に見えてしまう。
       // ダイアログは閉じる — 開いたままだと、切り替えを促すバナーが隠れてしまう。
@@ -981,19 +983,20 @@ export default function App() {
         return;
       }
       const now = nowHHMM();
+      const { memo, links } = locationFields(point, reason);
       const task = createTask({
         title: resolveTitle(title, point),
         scope: "personal",
         date: todayStr(),
         actStart: now,
         actEnd: now,
-        memos: [locationMemo(point), "", ""],
-        links: [mapsUrl(point.lat, point.lng)],
+        memos: [memo, "", ""],
+        links,
       });
       pushUndo("ここにいる記録");
       upsert([task]);
       setLocationOpen(false);
-      showToast("ここにいる記録を追加しました", true);
+      showToast(point ? "ここにいる記録を追加しました" : "ここにいる記録を追加しました(位置情報なし)", true);
       revealTask(task);
     },
     [ensureWritable, pushUndo, upsert, showToast, revealTask]
@@ -2238,7 +2241,6 @@ export default function App() {
         onRestoreFromDrive={() => setRestorePurpose("import")}
         onViewDrive={() => setRestorePurpose("view")}
         onRecordLocation={() => setLocationOpen(true)}
-        geoSupported={geoSupported}
         onChooseBackupDir={() => void chooseBackupDir(tasks)}
         onReconnectBackupDir={() => void reconnectBackupDir(tasks)}
         onDisconnectBackupDir={() => void disconnectBackupDir()}
