@@ -13,6 +13,7 @@
 import type { Task } from "../types";
 import { serializeTasks } from "./storage";
 import { addToDate, nowHHMM, todayStr } from "./date";
+import { failureDetail } from "./errorDetail";
 import { gzipSupported } from "./gzip";
 import type {
   BackupBody,
@@ -188,29 +189,7 @@ export function clearBackupSnooze(): void {
 // -------------------------------------------------------------
 // 失敗の理由(#140)
 // -------------------------------------------------------------
-/**
- * 投げられたものから、画面に出せる短い理由を作る(取れなければ空文字)。
- *
- * 以前は理由を console.error にだけ出し、画面には「書き込みに失敗しました」としか
- * 出していなかった。#140 では圧縮ありのときだけ失敗したが、Drive の拒否理由も、
- * 圧縮検証の失敗理由も、ローカルフォルダの DOMException(NotAllowedError 等)も
- * 同じ一文に潰れていて、どこで何が起きたのか画面から追えなかった。
- *
- * DOMException は name のほうに種類が入る(message はブラウザによって空のこともある)
- * ので、ただの "Error" 以外なら name も添える。
- */
-export function failureDetail(e: unknown): string {
-  if (typeof e === "string") return e.trim();
-  if (typeof e !== "object" || e === null) return "";
-  const name = typeof (e as { name?: unknown }).name === "string" ? (e as { name: string }).name : "";
-  const msg =
-    typeof (e as { message?: unknown }).message === "string"
-      ? (e as { message: string }).message.trim()
-      : "";
-  const typed = name && name !== "Error" ? name : "";
-  if (typed && msg) return `${typed}: ${msg}`;
-  return typed || msg;
-}
+export { failureDetail };
 
 /** 書き込み失敗の表示文。どの段階で落ちたかと、理由を添える */
 export function writeFailureMessage(step: string, e: unknown): string {
