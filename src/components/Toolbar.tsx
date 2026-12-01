@@ -12,6 +12,24 @@ import { loadGdriveConfig, saveGdriveConfig } from "../lib/backupTargets/gdrive"
 import type { BackupTargetId } from "../lib/backupTargets/types";
 import CategoryFilter from "./CategoryFilter";
 import { backupNeedsAttention } from "../lib/backup";
+import { loadPinned, savePinned, togglePinned, type ToolbarItemId } from "../lib/toolbarPins";
+
+/** ☰ メニューの1項目(#149) */
+interface ToolbarItem {
+  icon: string;
+  label: string;
+  title: string;
+  keyHint?: string;
+  danger?: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}
+
+/** ☰ メニューの見出し分け。並びは toolbarPins の TOOLBAR_ITEM_IDS と同じ */
+const MENU_GROUPS: { heading: string; ids: ToolbarItemId[]; needsSelection?: boolean }[] = [
+  { heading: "作成", ids: ["clipboard", "bulkAdd", "random"] },
+  { heading: "選択したタスク", ids: ["sequential", "bulkEdit", "calendar", "delete"], needsSelection: true },
+];
 
 /**
  * ドロップダウン(その他)にまとめる期間。
@@ -187,9 +205,7 @@ const iconBtn =
   "relative flex h-9 w-9 shrink-0 items-center justify-center rounded border border-gray-300 bg-white text-base leading-none transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white";
 const addBtn =
   "flex h-9 w-9 shrink-0 items-center justify-center rounded border border-blue-600 bg-blue-600 text-lg font-bold leading-none text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:border-gray-300 disabled:bg-gray-300";
-// 選択件数バッジ(ボタン右上に重ねる)。ボタン幅を変えないので並びがずれない。
-const badgeCls =
-  "absolute -right-1.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-bold leading-none text-white";
+// 選択件数はアイコンには出さず、2段目の「✕ N件選択中」に集約する(#149)
 const toolDivider = "mx-1 h-6 w-px shrink-0 self-center bg-gray-200";
 
 /**
@@ -225,6 +241,73 @@ export default function Toolbar(p: Props) {
   const dropdownActive = DROPDOWN_VIEWS.includes(p.viewMode);
   const viewMenuRef = useDismiss(viewMenuOpen, () => setViewMenuOpen(false));
   const dataMenuRef = useDismiss(dataMenuOpen, () => setDataMenuOpen(false));
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const moreMenuRef = useDismiss(moreMenuOpen, () => setMoreMenuOpen(false));
+  const [pinned, setPinned] = useState<ToolbarItemId[]>(loadPinned);
+  const togglePin = (id: ToolbarItemId) => {
+    setPinned((cur) => {
+      const next = togglePinned(cur, id);
+      savePinned(next);
+      return next;
+    });
+  };
+
+  // ☰ の各項目。ピン留めしたアイコンとメニューの行で同じ定義を使う
+  const noSelection = p.selectedCount === 0;
+  const items: Record<ToolbarItemId, ToolbarItem> = {
+    clipboard: {
+      icon: "📋",
+      label: "クリップボードから取込",
+      title: "クリップボードからTeams/予定/テキストを自動判別して取込(Vキー)",
+      keyHint: "V",
+      disabled: !!p.readOnly,
+      onClick: p.onClipboardImport,
+    },
+    bulkAdd: {
+      icon: "📥",
+      label: "一括登録",
+      title: "テキストを貼り付けて複数タスクを一括登録",
+      disabled: !!p.readOnly,
+      onClick: p.onBulkAdd,
+    },
+    random: {
+      icon: "🎲",
+      label: "ランダムに1件開始",
+      title: "今日のタスク(選択中なら選択から)からランダムに1件開始",
+      disabled: !!p.readOnly,
+      onClick: p.onRandomStart,
+    },
+    sequential: {
+      icon: "⏱",
+      label: "連続開始時刻を設定",
+      title: "選択したタスクに、見積を積み上げて連続の開始予定時刻を設定",
+      disabled: !!p.readOnly || noSelection,
+      onClick: p.onSequentialStart,
+    },
+    bulkEdit: {
+      icon: "✏️",
+      label: "一括編集",
+      title: "選択したタスクの項目(日付・期限・カテゴリ・重要度・区分)をまとめて変更",
+      disabled: !!p.readOnly || noSelection,
+      onClick: p.onBulkEdit,
+    },
+    calendar: {
+      icon: p.syncingCalendar ? "⏳" : "📅",
+      label: p.syncingCalendar ? "カレンダー登録中" : "カレンダー登録",
+      title: "選択した予定(開始時刻あり)をGoogleカレンダーへ登録/更新。時刻なしはスキップ",
+      // 登録中は無効化して連打による二重登録を防ぐ(Issue #29)
+      disabled: !!p.readOnly || noSelection || p.syncingCalendar,
+      onClick: p.onSyncCalendar,
+    },
+    delete: {
+      icon: "🗑",
+      label: "選択を削除",
+      title: "選択したタスクをまとめて削除",
+      danger: true,
+      disabled: !!p.readOnly || noSelection,
+      onClick: p.onDeleteSelected,
+    },
+  };
 
   const shiftDate = (days: number) => {
     const d = new Date(p.selectedDate);
@@ -351,81 +434,93 @@ export default function Toolbar(p: Props) {
             </button>
           )}
           {/* ここから先は選択操作やPC上のアプリ(Teams/Outlook)を前提にした機能。
-              モバイルでは使えないか使わないので出さない */}
+              モバイルでは使えないか使わないので出さない。
+              普段は ☰ にしまい、ピン留めしたものだけここに並べる(#149) */}
           {!p.compact && (
           <>
-          <button
-            className={`${iconBtn} text-gray-700`}
-            disabled={p.readOnly}
-            onClick={p.onClipboardImport}
-            title="クリップボードからTeams/予定/テキストを自動判別して取込(Vキー)"
-            aria-label="クリップボードから取込"
-          >
-            📋
-          </button>
-          <button
-            className={`${iconBtn} text-gray-700`}
-            disabled={p.readOnly}
-            onClick={p.onBulkAdd}
-            title="テキストを貼り付けて複数タスクを一括登録"
-            aria-label="一括登録"
-          >
-            📥
-          </button>
-          <button
-            className={`${iconBtn} text-gray-700`}
-            disabled={p.readOnly}
-            onClick={p.onRandomStart}
-            title="今日のタスク(選択中なら選択から)からランダムに1件開始"
-            aria-label="ランダムに1件開始"
-          >
-            🎲
-          </button>
-
-          <span className={toolDivider} aria-hidden />
-
-          {/* 選択が必要な操作(#43): 未選択時は無効(グレーアウト)にして常時表示。件数は右上バッジ */}
-          <button
-            className={`${iconBtn} text-gray-700`}
-            disabled={p.readOnly || p.selectedCount === 0}
-            onClick={p.onSequentialStart}
-            title="選択したタスクに、見積を積み上げて連続の開始予定時刻を設定"
-            aria-label="連続開始時刻を設定"
-          >
-            ⏱
-            {p.selectedCount > 0 && <span className={badgeCls}>{p.selectedCount}</span>}
-          </button>
-          <button
-            className={`${iconBtn} text-gray-700`}
-            disabled={p.readOnly || p.selectedCount === 0}
-            onClick={p.onBulkEdit}
-            title="選択したタスクの項目(日付・期限・カテゴリ・重要度・区分)をまとめて変更"
-            aria-label="一括編集"
-          >
-            ✏️
-            {p.selectedCount > 0 && <span className={badgeCls}>{p.selectedCount}</span>}
-          </button>
-          <button
-            className={`${iconBtn} text-gray-700`}
-            // 登録中は無効化して連打による二重登録を防ぐ(Issue #29)
-            disabled={p.readOnly || p.selectedCount === 0 || p.syncingCalendar}
-            onClick={p.onSyncCalendar}
-            title="選択した予定(開始時刻あり)をGoogleカレンダーへ登録/更新。時刻なしはスキップ"
-            aria-label={p.syncingCalendar ? "カレンダー登録中" : "カレンダー登録"}
-          >
-            {p.syncingCalendar ? "⏳" : "📅"}
-            {p.selectedCount > 0 && <span className={badgeCls}>{p.selectedCount}</span>}
-          </button>
-          <button
-            className={`${iconBtn} text-red-600`}
-            disabled={p.readOnly || p.selectedCount === 0}
-            onClick={p.onDeleteSelected}
-            title="選択したタスクをまとめて削除"
-            aria-label="選択を削除"
-          >
-            🗑
-            {p.selectedCount > 0 && <span className={`${badgeCls} bg-red-600`}>{p.selectedCount}</span>}
-          </button>
+          {pinned.map((id) => {
+            const it = items[id];
+            return (
+              <button
+                key={id}
+                className={`${iconBtn} ${it.danger ? "text-red-600" : "text-gray-700"}`}
+                disabled={it.disabled}
+                onClick={it.onClick}
+                title={it.title}
+                aria-label={it.label}
+              >
+                {it.icon}
+              </button>
+            );
+          })}
+          <div className="relative" ref={moreMenuRef}>
+            <button
+              className={`${iconBtn} text-gray-700`}
+              onClick={() => {
+                setDataMenuOpen(false);
+                setMoreMenuOpen((o) => !o);
+              }}
+              title="そのほかの操作(📌でツールバーに出す)"
+              aria-label="そのほかの操作"
+              aria-expanded={moreMenuOpen}
+            >
+              ☰
+            </button>
+            {moreMenuOpen && (
+              <div className="absolute right-0 top-10 z-50 max-h-[calc(100dvh-4rem)] w-80 overflow-y-auto overflow-x-hidden overscroll-contain rounded-lg border border-gray-200 bg-white py-1 shadow-xl">
+                {MENU_GROUPS.map((g, gi) => (
+                  <div key={g.heading}>
+                    {gi > 0 && <div className="my-1 border-t border-gray-200" />}
+                    <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold text-gray-400">
+                      {g.heading}
+                    </div>
+                    {g.ids.map((id) => {
+                      const it = items[id];
+                      const on = pinned.includes(id);
+                      return (
+                        <div key={id} className="flex items-stretch">
+                          <button
+                            className={`flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${
+                              it.danger ? "text-red-600" : "text-gray-700"
+                            }`}
+                            disabled={it.disabled}
+                            onClick={() => {
+                              setMoreMenuOpen(false);
+                              it.onClick();
+                            }}
+                            title={it.title}
+                          >
+                            <span className="w-5 shrink-0 text-center">{it.icon}</span>
+                            <span className="min-w-0 flex-1 truncate">{it.label}</span>
+                            {it.keyHint && (
+                              <kbd className="rounded border border-gray-300 px-1 text-[10px] text-gray-400">
+                                {it.keyHint}
+                              </kbd>
+                            )}
+                          </button>
+                          {/* 押す場所を分ける: 行=実行、📌=ピン切替。切り替えてもメニューは閉じない */}
+                          <button
+                            className={`flex w-10 shrink-0 items-center justify-center hover:bg-gray-100 ${
+                              on ? "" : "opacity-25 grayscale"
+                            }`}
+                            onClick={() => togglePin(id)}
+                            title={on ? "ツールバーから外す" : "ツールバーに出す"}
+                            aria-label={`${it.label}をツールバーに出す`}
+                            aria-pressed={on}
+                          >
+                            📌
+                          </button>
+                        </div>
+                      );
+                    })}
+                    {g.needsSelection && p.selectedCount === 0 && (
+                      <p className="px-3 pb-1 text-[11px] text-gray-400">タスクを選択すると使えます</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           <span className={toolDivider} aria-hidden />
           </>
@@ -437,7 +532,10 @@ export default function Toolbar(p: Props) {
             (Date.now() < p.backup.snoozedUntil ? (
               <button
                 className={`${iconBtn} text-gray-500`}
-                onClick={() => setDataMenuOpen(true)}
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  setDataMenuOpen(true);
+                }}
                 title={`バックアップ警告を停止中(${fmtClock(p.backup.snoozedUntil)}まで)。押すと詳細`}
                 aria-label="バックアップ警告(停止中)"
               >
@@ -446,7 +544,10 @@ export default function Toolbar(p: Props) {
             ) : (
               <button
                 className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded border border-amber-400 bg-amber-50 text-base leading-none text-amber-800 transition-colors hover:bg-amber-100"
-                onClick={() => setDataMenuOpen(true)}
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  setDataMenuOpen(true);
+                }}
                 title="自動バックアップが動いていません。押すと詳細と対処"
                 aria-label="バックアップ未実行"
               >
@@ -456,7 +557,10 @@ export default function Toolbar(p: Props) {
           <div className="relative" ref={dataMenuRef}>
           <button
             className={`${iconBtn} text-gray-700`}
-            onClick={() => setDataMenuOpen((o) => !o)}
+            onClick={() => {
+              setMoreMenuOpen(false);
+              setDataMenuOpen((o) => !o);
+            }}
             title="データのエクスポート/インポート"
             aria-label="データメニュー"
           >
@@ -1034,12 +1138,14 @@ export default function Toolbar(p: Props) {
           全選択
         </button>
         {p.selectedCount > 0 && (
+          // 選択件数はここに集約する(#149)。青は押下中の絞り込みチップと同じ見た目で埋もれ、
+          // 赤・橙・黄・緑・紫は重要度/期限/警告/実行中/待ちの意味があるため、濃いグレーにする
           <button
-            className="rounded-full border border-gray-300 bg-white px-3 py-1 text-xs text-gray-600 hover:bg-gray-100"
+            className="rounded-full border border-gray-800 bg-gray-800 px-3 py-1 text-xs font-semibold text-white hover:bg-gray-700"
             onClick={p.onClearSelection}
-            title="選択を解除"
+            title="選択を解除(Esc)"
           >
-            選択解除 ({p.selectedCount})
+            ✕ {p.selectedCount}件選択中
           </button>
         )}
           </>
