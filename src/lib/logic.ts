@@ -217,6 +217,21 @@ export function isDueToday(task: Task): boolean {
   return !!task.deadline && !task.actEnd && task.deadline === todayStr();
 }
 
+/**
+ * 集中表示(#151)で隠すタスクか。
+ *   隠す: 重要度D / 開始予定時刻の無いE / 待ち
+ *   例外(隠さない): 完了(「完了:」の絞り込みに任せる)・実行中・期限切れ・期限当日・時刻ありのE
+ *   E は「最低優先度ではない」(#144)ので、時刻を決めたものはその日の予定として残す。
+ *   期限切れ・当日を残すのは、待ちの催促忘れを防ぐため。
+ */
+export function isHiddenByFocus(task: Task): boolean {
+  if (task.actEnd || task.actStart) return false;
+  if (isOverdue(task) || isDueToday(task)) return false;
+  if (task.importance === "D") return true;
+  if (task.importance === "E" && !task.planStart) return true;
+  return task.waiting;
+}
+
 // ---------- 開始・終了 ----------
 
 /** タスク開始: 開始実績=今。待ちフラグは解除(Excel StartTask 踏襲) */

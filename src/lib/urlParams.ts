@@ -5,6 +5,7 @@
 //   &from=YYYY-MM-DD &to=YYYY-MM-DD             (view=custom の範囲。片側省略可)
 //   &done=all|onlyDone                          (完了の扱い)
 //   &planned=1|0                                (予定のみ=開始予定時刻ありに絞る)
+//   &focus=1|0                                  (集中表示=D・時刻なしE・待ちを隠す。#151)
 //   &category=...                               (カテゴリ絞り込み。値が空 `category=` は未設定のものだけ。#137)
 //   &q=...                                      (タスク名フィルタ。/パターン/ で正規表現)
 //   &ui=mobile|desktop|auto                     (表示の強制。既定は画面幅で自動)
@@ -39,6 +40,8 @@ export interface UrlSettings {
   to?: string;
   done?: DoneFilter;
   planned?: boolean;
+  /** 集中表示(#151) */
+  focus?: boolean;
   category?: string;
   q?: string;
   /** 表示の強制(mobile/desktop)。未指定は画面幅で自動 */
@@ -87,6 +90,10 @@ export function readUrlSettings(): UrlSettings {
   if (planned === "1" || planned === "true") s.planned = true;
   else if (planned === "0" || planned === "false") s.planned = false;
 
+  const focus = p.get("focus");
+  if (focus === "1" || focus === "true") s.focus = true;
+  else if (focus === "0" || focus === "false") s.focus = false;
+
   // 値の無い `category=` は「カテゴリ未設定」(#137)。実在のカテゴリ名とはぶつからない
   const category = p.get("category");
   if (category) s.category = category;
@@ -108,6 +115,7 @@ export function writeUrlSettings(s: {
   view: ViewMode;
   done: DoneFilter;
   planned: boolean;
+  focus: boolean;
   category: string;
   q: string;
   from: string;
@@ -125,6 +133,7 @@ export function writeUrlSettings(s: {
   }
   p.set("done", s.done);
   if (s.planned) p.set("planned", "1");
+  if (s.focus) p.set("focus", "1");
   if (s.category === NO_CATEGORY) p.set("category", "");
   else if (s.category) p.set("category", s.category);
   if (s.q) p.set("q", s.q);

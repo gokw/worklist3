@@ -10,6 +10,7 @@ import {
   actMin,
   collectCategories,
   matchesCategoryFilter,
+  isHiddenByFocus,
   copyTask,
   createTask,
   createWaitCopy,
@@ -166,6 +167,8 @@ export default function App() {
   const [doneFilter, setDoneFilter] = useState<DoneFilter>(urlInit.done ?? "all");
   /** 予定のみ(開始予定時刻が入ったものだけ)。標準はオフ */
   const [plannedOnly, setPlannedOnly] = useState(urlInit.planned ?? false);
+  /** 集中表示: D・時刻なしE・待ちを隠す(#151)。URLだけに残す */
+  const [focusOnly, setFocusOnly] = useState(urlInit.focus ?? false);
   /** タスク名フィルタ。中間一致。/パターン/ で囲うと正規表現 */
   const [titleFilter, setTitleFilter] = useState(urlInit.q ?? "");
   // 選択したタスクID。選択した順を保つため配列で持つ(連続時刻を選択順に設定するため)
@@ -378,6 +381,7 @@ export default function App() {
       view: viewMode,
       done: doneFilter,
       planned: plannedOnly,
+      focus: focusOnly,
       category: categoryFilter,
       q: titleFilter,
       from: customFrom,
@@ -389,6 +393,7 @@ export default function App() {
     viewMode,
     doneFilter,
     plannedOnly,
+    focusOnly,
     categoryFilter,
     titleFilter,
     customFrom,
@@ -828,7 +833,8 @@ export default function App() {
     [viewMode, selectedDate, customFrom, customTo]
   );
 
-  const visibleTasks = useMemo(() => {
+  // 集中表示(#151)以外の絞り込みを通ったもの。集中表示で隠れる件数はここから数える
+  const filteredTasks = useMemo(() => {
     // 1. 仕事/個人 と 期間
     let list = tasks.filter((t) => matchesMode(t) && matchesPeriod(t));
     // 2. 完了の扱い
@@ -839,6 +845,18 @@ export default function App() {
     if (categoryFilter) list = list.filter((t) => matchesCategoryFilter(t.category, categoryFilter));
     // 5. タスク名
     if (titleMatcher) list = list.filter((t) => titleMatcher(t.title));
+    return list;
+  }, [tasks, matchesMode, matchesPeriod, doneFilter, plannedOnly, categoryFilter, titleMatcher]);
+
+  /** 集中表示で隠れている件数(OFF のときは 0) */
+  const focusHiddenCount = useMemo(
+    () => (focusOnly ? filteredTasks.filter(isHiddenByFocus).length : 0),
+    [focusOnly, filteredTasks]
+  );
+
+  const visibleTasks = useMemo(() => {
+    // 6. 集中表示: D・時刻なしE・待ちを隠す(#151)
+    const list = focusOnly ? filteredTasks.filter((t) => !isHiddenByFocus(t)) : filteredTasks;
     // 日付移動(Ctrl+H/K/L)で日付を動かしている間は、見た目の並びを「ずらす前の順」に固定する(Issue #14)。
     // 窓が閉じたら dateShift が null に戻り、下の通常の並べ替えに切り替わる。
     if (dateShift) {
@@ -858,16 +876,7 @@ export default function App() {
       );
     }
     return sortTasks(list);
-  }, [
-    tasks,
-    matchesMode,
-    matchesPeriod,
-    doneFilter,
-    plannedOnly,
-    categoryFilter,
-    titleMatcher,
-    dateShift,
-  ]);
+  }, [tasks, filteredTasks, focusOnly, dateShift]);
 
   // 実行中(開始実績あり・終了実績なし)のタスク。バナー表示用(#68)。
   // 「いま何をしているか」を見失わないよう、表示フィルタに関わらず全件から拾う。
@@ -886,6 +895,7 @@ export default function App() {
       if (!matchesPeriod(t)) setViewMode("everything"); // 期間から外れているなら全期間へ
       if (doneFilter === "onlyDone" && !t.actEnd) setDoneFilter("all");
       if (plannedOnly && !t.planStart) setPlannedOnly(false);
+      if (focusOnly && isHiddenByFocus(t)) setFocusOnly(false);
       if (!matchesCategoryFilter(t.category, categoryFilter)) setCategoryFilter("");
       if (titleMatcher && !titleMatcher(t.title)) setTitleFilter("");
       setFocusedId(t.id);
@@ -893,7 +903,7 @@ export default function App() {
       // 絞り込みを緩めた直後は再描画が要る。行が実際に出てからスクロールする(下の useEffect)
       pendingRevealId.current = t.id;
     },
-    [mode, matchesPeriod, doneFilter, plannedOnly, categoryFilter, titleMatcher]
+    [mode, matchesPeriod, doneFilter, plannedOnly, focusOnly, categoryFilter, titleMatcher]
   );
 
   // revealTask の続き: 対象行が一覧に現れたら画面内へスクロールする
@@ -2016,6 +2026,10 @@ export default function App() {
         //     l === "table" ? "tableLight" : l === "tableLight" ? "cards" : "table"
         //   );
         //   break;
+        case "f": // 集中表示(D・時刻なしE・待ちを隠す)の ON/OFF(#151)
+          e.preventDefault();
+          setFocusOnly((v) => !v);
+          break;
         case "m": // 仕事/個人/すべて モード巡回
           e.preventDefault();
           cycleMode();
@@ -2201,6 +2215,9 @@ export default function App() {
         onDoneFilterChange={setDoneFilter}
         plannedOnly={plannedOnly}
         onPlannedOnlyChange={setPlannedOnly}
+        focusOnly={focusOnly}
+        onFocusOnlyChange={setFocusOnly}
+        focusHiddenCount={focusHiddenCount}
         titleFilter={titleFilter}
         onTitleFilterChange={setTitleFilter}
         onAdd={() => openNewForm()}

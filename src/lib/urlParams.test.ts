@@ -73,6 +73,7 @@ describe("category=(未設定)の読み書き", () => {
     view: "today" as const,
     done: "all" as const,
     planned: false,
+    focus: false,
     q: "",
     from: "",
     to: "",
@@ -105,5 +106,43 @@ describe("category=(未設定)の読み書き", () => {
     expect(written(NO_CATEGORY).get("category")).toBe("");
     expect(written("").has("category")).toBe(false);
     expect(written("運用").get("category")).toBe("運用");
+  });
+});
+
+describe("focus(集中表示。#151)の読み書き", () => {
+  const base = {
+    mode: "all" as const,
+    view: "today" as const,
+    done: "all" as const,
+    planned: false,
+    category: "",
+    q: "",
+    from: "",
+    to: "",
+    ui: undefined,
+  };
+
+  function written(focus: boolean): URLSearchParams {
+    let url = "";
+    (globalThis as unknown as { window: unknown }).window = {
+      location: { search: "", pathname: "/" },
+      history: { replaceState: (_s: unknown, _t: string, u: string) => (url = u) },
+    };
+    writeUrlSettings({ ...base, focus });
+    return new URLSearchParams(url.replace(/^\//, ""));
+  }
+
+  it("focus=1 で ON、0 で OFF、無ければ未指定", () => {
+    withUrl("?focus=1");
+    expect(readUrlSettings().focus).toBe(true);
+    withUrl("?focus=0");
+    expect(readUrlSettings().focus).toBe(false);
+    withUrl("?view=today");
+    expect(readUrlSettings().focus).toBeUndefined();
+  });
+
+  it("ON のときだけ書く(既定値は書かない)", () => {
+    expect(written(true).get("focus")).toBe("1");
+    expect(written(false).has("focus")).toBe(false);
   });
 });

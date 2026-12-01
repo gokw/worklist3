@@ -47,6 +47,7 @@ const base = {
   view: "todayOnward" as const,
   done: "all" as const,
   planned: false,
+  focus: false,
   category: "",
   q: "",
   from: "",
