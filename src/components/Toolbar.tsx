@@ -120,6 +120,11 @@ interface Props {
   onDoneFilterChange: (d: DoneFilter) => void;
   plannedOnly: boolean;
   onPlannedOnlyChange: (v: boolean) => void;
+  /** 集中表示: D・時刻なしE・待ちを隠す(#151) */
+  focusOnly: boolean;
+  onFocusOnlyChange: (v: boolean) => void;
+  /** 集中表示で隠れている件数(ON のときだけ表示) */
+  focusHiddenCount: number;
   titleFilter: string;
   onTitleFilterChange: (q: string) => void;
   onAdd: () => void;
@@ -1106,6 +1111,31 @@ export default function Toolbar(p: Props) {
             />
           </span>
           <span className={p.plannedOnly ? "font-semibold text-blue-700" : undefined}>予定のみ</span>
+        </button>
+
+        {/* 集中表示(#151): いま手を動かさないもの(D・時刻なしE・待ち)を隠す。Fキーでも切替。
+            ON のときは隠している件数を出し、入れたまま忘れて「消えた」と思う事故を防ぐ */}
+        <button
+          role="switch"
+          aria-checked={p.focusOnly}
+          className="flex items-center gap-1.5 text-xs text-gray-600"
+          onClick={() => p.onFocusOnlyChange(!p.focusOnly)}
+          title="D・E(時刻なし)・待ちを隠す。実行中と期限切れ・当日は残す(Fキー)"
+        >
+          <span
+            className={`relative h-4 w-7 rounded-full transition-colors ${
+              p.focusOnly ? "bg-blue-600" : "bg-gray-300"
+            }`}
+          >
+            <span
+              className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${
+                p.focusOnly ? "left-3.5" : "left-0.5"
+              }`}
+            />
+          </span>
+          <span className={p.focusOnly ? "font-semibold text-blue-700" : undefined}>
+            集中表示{p.focusOnly && `(${p.focusHiddenCount}件非表示)`}
+          </span>
         </button>
 
         <span className="mx-1 text-gray-300">|</span>
