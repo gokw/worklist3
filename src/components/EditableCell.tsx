@@ -10,6 +10,7 @@ import type {
   MouseEvent as ReactMouseEvent,
   ReactNode,
 } from "react";
+import { sanitizeEstimateInput } from "../lib/estimate";
 
 export type EditorType = "text" | "number" | "time" | "date" | "select";
 export type FinishReason = "exit" | "next" | "prev";
@@ -218,16 +219,23 @@ export default function EditableCell({
     );
   } else if (type === "number") {
     editor = (
+      // 見積(分)。type="number" はやめ、半角数字のみ・最大4桁のテキスト欄(Issue #153)
       <input
         ref={ref}
-        type="number"
-        min={0}
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
         className={editorCls}
         value={text}
         onClick={stop}
         onKeyDown={handleKey}
         onBlur={onBlur}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          // IME 変換中は書き換えない(確定時に整える)
+          if ((e.nativeEvent as InputEvent).isComposing) setText(e.target.value);
+          else setText(sanitizeEstimateInput(e.target.value));
+        }}
+        onCompositionEnd={(e) => setText(sanitizeEstimateInput(e.currentTarget.value))}
       />
     );
   } else {

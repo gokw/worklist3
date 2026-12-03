@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import type { Task } from "../types";
 import { hhmmToMin, nowHHMM } from "../lib/date";
+import EstimateInput from "./EstimateInput";
 
 /** 今この瞬間に終了した場合の消化時間(分) */
 function consumedMinIfEndedNow(task: Task): number {
@@ -66,12 +67,10 @@ export default function InterruptDialog({ task, onConfirm, onClose }: Props) {
         <label className="mb-1 block text-xs font-semibold text-gray-500">
           割込みタスクの見積(分)
         </label>
-        <input
-          type="number"
-          min={0}
+        <EstimateInput
           className="mb-4 w-24 rounded border border-gray-300 px-2 py-1 text-sm"
           value={estimate}
-          onChange={(e) => setEstimate(Math.max(0, Number(e.target.value)))}
+          onChange={setEstimate}
         />
 
         <div className="flex justify-end gap-2">

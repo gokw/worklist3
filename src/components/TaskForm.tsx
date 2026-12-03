@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import type { RepeatConfig, Task, TaskScope } from "../types";
 import { ALL_IMPORTANCES, REPEAT_UNIT_LABELS, SCOPE_LABELS, WEEKDAY_LABELS } from "../types";
 import TimeField from "./TimeField";
+import EstimateInput from "./EstimateInput";
 import CategoryInput from "./CategoryInput";
 
 interface Props {
@@ -188,12 +189,10 @@ export default function TaskForm({
           </div>
           <div>
             <label className={labelCls}>見積時間(分)</label>
-            <input
-              type="number"
-              min={0}
+            <EstimateInput
               className={inputCls}
               value={draft.estimateMin}
-              onChange={(e) => set("estimateMin", Math.max(0, Number(e.target.value)))}
+              onChange={(min) => set("estimateMin", min)}
             />
           </div>
         </div>

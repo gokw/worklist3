@@ -15,6 +15,7 @@ import EditableCell, { type FinishReason } from "./EditableCell";
 import CategoryInput from "./CategoryInput";
 import ImportanceGuidePopover from "./ImportanceGuidePopover";
 import { parseLink } from "../lib/link";
+import { parseEstimateInput } from "../lib/estimate";
 import {
   deadlineTextClass,
   importanceBadgeClass,
@@ -168,7 +169,7 @@ function patchOf(task: Task, field: EditableField, raw: string): Partial<Task> |
     case "importance":
       return { importance: raw as Importance };
     case "estimateMin":
-      return { estimateMin: Math.max(0, Math.floor(Number(raw) || 0)) };
+      return { estimateMin: parseEstimateInput(raw) };
     case "date":
       return { date: raw || undefined };
     case "deadline":
