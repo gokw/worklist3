@@ -15,6 +15,7 @@
 // ==============================================================
 import type { RepeatConfig } from "../types";
 import { parseFlexibleDate, parseTimeInput } from "./date";
+import { clampEstimate } from "./estimate";
 
 export interface ParsedRow {
   date: string;
@@ -116,7 +117,7 @@ function parseSimpleLine(line: string, defaultDate: string): ParsedRow | null {
     date,
     title,
     category: category.trim(),
-    estimateMin: Number.isFinite(est) && est > 0 ? est : 0,
+    estimateMin: clampEstimate(est),
   };
 }
 
@@ -151,7 +152,7 @@ function parseWorklistLine(line: string, defaultDate: string): ParsedRow | null 
     date: parseWorklistDay(cols[0] ?? "", defaultDate) ?? defaultDate,
     title,
     category: (cols[13] ?? "").trim(),
-    estimateMin: Number.isFinite(est) && est > 0 ? est : 0,
+    estimateMin: clampEstimate(est),
     planStart: parseTimeInput(cols[5] ?? ""),
     actEnd: parseTimeInput(cols[8] ?? ""),
     waiting: (cols[1] ?? "").trim().toLowerCase() === "w",

@@ -7,6 +7,7 @@ import type { Task } from "../types";
 import { todayStr } from "./date";
 import { actMin } from "./logic";
 import { gzipText } from "./gzip";
+import { clampEstimate } from "./estimate";
 
 export interface TaskRepository {
   load(): Task[];
@@ -70,7 +71,7 @@ export function migrateTask(raw: Record<string, unknown>): Task {
   // 欠損フィールドの補完
   if (typeof t.category !== "string") t.category = "";
   if (!t.importance) t.importance = "C";
-  if (typeof t.estimateMin !== "number" || !Number.isFinite(t.estimateMin)) t.estimateMin = 0;
+  t.estimateMin = clampEstimate(t.estimateMin);
   if (!Array.isArray(t.memos)) t.memos = ["", "", ""];
   if (!Array.isArray(t.links)) t.links = [];
   if (typeof t.waiting !== "boolean") t.waiting = false;
