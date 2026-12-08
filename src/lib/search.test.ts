@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Task } from "../types";
 import { createTask } from "./logic";
+import { sortTasks } from "./sort";
 import { NO_CATEGORY } from "./logic";
 import {
   TITLE_MATCH_BUDGET_MS,
@@ -115,11 +116,42 @@ describe("compareSearchResults", () => {
     ];
     expect([...list].sort(compareSearchResults).map((t) => t.title)).toEqual(["新", "中", "古", "毎日"]);
   });
-  it("同じ日の中はふだんの並び(開始時刻順)", () => {
+  it("同じ日の中も新しい順(夜→朝)。日付と向きがそろう(#157)", () => {
     const list = [
-      mk({ title: "午後", date: TODAY, planStart: "13:00" }),
       mk({ title: "午前", date: TODAY, planStart: "09:00" }),
+      mk({ title: "午後", date: TODAY, planStart: "13:00" }),
     ];
-    expect([...list].sort(compareSearchResults).map((t) => t.title)).toEqual(["午前", "午後"]);
+    expect([...list].sort(compareSearchResults).map((t) => t.title)).toEqual(["午後", "午前"]);
+  });
+
+  it("1日に複数件あってもジグザグにならない(ふだんの並びの上下逆さ。#157)", () => {
+    const days = ["2026-12-06", "2026-12-07", "2026-12-08"];
+    const times = ["08:30", "13:30", "17:45"];
+    const list = days.flatMap((d) =>
+      times.map((tm) => mk({ title: `${d} ${tm}`, date: d, actStart: tm, actEnd: tm }))
+    );
+    const daily = mk({ title: "毎日", date: undefined });
+    const sorted = [...list, daily].sort(compareSearchResults).map((t) => t.title);
+    // 日付なし以外は、ふだんの並び(sortTasks)のちょうど逆
+    expect(sorted.slice(0, -1)).toEqual(sortTasks(list).map((t) => t.title).reverse());
+    // 上から下まで「日付＋時刻」が一方向に減っていく
+    const keys = sorted.slice(0, -1);
+    expect(keys).toEqual([...keys].sort().reverse());
+    expect(sorted.at(-1)).toBe("毎日");
+  });
+
+  it("待ち・時刻なしも、ふだんの並びを逆さにした位置に来る", () => {
+    const list = [
+      mk({ title: "朝", date: TODAY, planStart: "09:00" }),
+      mk({ title: "時刻なし", date: TODAY }),
+      mk({ title: "待ち", date: TODAY, waiting: true }),
+      mk({ title: "前日", date: "2026-12-07", planStart: "18:00" }),
+    ];
+    expect([...list].sort(compareSearchResults).map((t) => t.title)).toEqual([
+      "待ち",
+      "時刻なし",
+      "朝",
+      "前日",
+    ]);
   });
 });
