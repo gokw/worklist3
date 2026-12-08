@@ -4,7 +4,7 @@
 //     - 期間(今日・今日以降・範囲指定)の条件を外す
 //     - 完了の扱い(完了のみ)と集中表示も外す(完了したものこそ過去を探したいので)
 //     - 仕事/個人 と「予定のみ」は残す
-//     - 結果は日付の新しい順
+//     - 結果は新しい順。ふだんの並びをそのまま上下逆さにしたもの(#157)
 //   使っていないときは、これまでどおり期間などで絞り込む。
 //
 //   正規表現(/パターン/)は対象が全件になると、書き方次第で固まりうる。
@@ -76,14 +76,12 @@ export function filterTasks(tasks: Task[], f: FilterInput): FilterResult {
 }
 
 /**
- * 全期間検索の結果の並び。日付の新しい順(日付なし=毎日のタスクは最後)。
- * 同じ日の中はふだんの並び(compareTasks)に従う。
+ * 全期間検索の結果の並び(#157)。ふだんの並び(compareTasks)をそのまま上下逆さにする。
+ * 日付も同じ日の中の時刻も、上から下まで一方向(新しい→古い)にそろえるため。
+ * (以前は日付だけ降順・同じ日の中は昇順で、1日に複数件あるとジグザグに見えた)
+ * 日付なし(毎日のタスク)だけは例外で最後に置く(逆さにすると先頭に来て邪魔なため)。
  */
 export function compareSearchResults(a: Task, b: Task): number {
-  if (a.date !== b.date) {
-    if (!a.date) return 1;
-    if (!b.date) return -1;
-    return a.date < b.date ? 1 : -1;
-  }
-  return compareTasks(a, b);
+  if (!a.date !== !b.date) return a.date ? -1 : 1;
+  return -compareTasks(a, b);
 }
