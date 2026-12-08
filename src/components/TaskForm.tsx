@@ -2,7 +2,7 @@
 // タスク追加・編集フォーム(モーダル)
 // 繰り返し設定はExcel版の記号入力を廃止し、フォームUIで指定する
 // ==============================================================
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { RepeatConfig, Task, TaskScope } from "../types";
 import { ALL_IMPORTANCES, REPEAT_UNIT_LABELS, SCOPE_LABELS, WEEKDAY_LABELS } from "../types";
 import TimeField from "./TimeField";
@@ -13,8 +13,8 @@ interface Props {
   task: Task;
   isNew: boolean;
   categories: string[];
-  /** タイトルから類似タスクのカテゴリを推測(Issue #2。無ければ空文字) */
-  suggestCategory: (title: string) => string;
+  /** タイトルに似た過去タスクのカテゴリ候補(最大3件・おすすめ順。Issue #2 / #155) */
+  suggestCategories: (title: string) => string[];
   onSave: (task: Task) => void;
   onDelete: (id: string) => void;
   onClose: () => void;
@@ -28,7 +28,7 @@ export default function TaskForm({
   task,
   isNew,
   categories,
-  suggestCategory,
+  suggestCategories,
   onSave,
   onDelete,
   onClose,
@@ -47,13 +47,18 @@ export default function TaskForm({
   const initialSnapshot = useRef(snapshotOf(draft, repeatOn, repeat));
   const hasUnsavedChanges = () => snapshotOf(draft, repeatOn, repeat) !== initialSnapshot.current;
 
-  // 新規タスクで未タッチのうちは、タイトルに応じてカテゴリを自動セット(Issue #2)
+  // タイトルに似た過去タスクのカテゴリ(全期間から。#155)
+  const suggestions = useMemo(
+    () => suggestCategories(draft.title),
+    [draft.title, suggestCategories]
+  );
+  // 新規タスクで未タッチのうちは、1位を自動セット(Issue #2)
   useEffect(() => {
     if (isNew && !categoryTouched) {
-      const s = suggestCategory(draft.title);
+      const s = suggestions[0] ?? "";
       setDraft((d) => (d.category === s ? d : { ...d, category: s }));
     }
-  }, [draft.title, isNew, categoryTouched, suggestCategory]);
+  }, [suggestions, isNew, categoryTouched]);
 
   // Escで閉じる(未保存の変更があれば確認してから)
   useEffect(() => {
@@ -222,6 +227,29 @@ export default function TaskForm({
               <p className="mt-0.5 text-[11px] text-gray-400">
                 タイトルから推測: {draft.category}(変更できます)
               </p>
+            )}
+            {/* 似た過去タスクのカテゴリ候補。押すとそのカテゴリにする(#155) */}
+            {suggestions.some((c) => c !== draft.category) && (
+              <div className="mt-1 flex flex-wrap items-center gap-1">
+                <span className="text-[11px] text-gray-400">候補:</span>
+                {suggestions.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`rounded-full border px-2 py-0.5 text-[11px] ${
+                      c === draft.category
+                        ? "border-blue-400 bg-blue-50 text-blue-700"
+                        : "border-gray-300 bg-white text-gray-600 hover:bg-gray-50"
+                    }`}
+                    onClick={() => {
+                      setCategoryTouched(true);
+                      set("category", c);
+                    }}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
           <div>

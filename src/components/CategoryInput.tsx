@@ -1,7 +1,7 @@
 // ==============================================================
 // カテゴリ入力コンボボックス(Issue #2)
-//   - 手入力で「前方一致」インクリメンタルサーチ
-//   - 候補は文字順(呼び出し側で整列済みを渡す)
+//   - 手入力で「途中一致」インクリメンタルサーチ(頭から一致するものを先に。#155)
+//   - 候補の並びは呼び出し側が渡した順(全タスクから、よく使う・最近使った順。#155)
 //   - 無ければ新規カテゴリとしてそのまま入力できる
 //   - ↑↓で候補移動 / Enterで確定 / Escで閉じる
 //   - onCommit を渡すとインライン編集モード(Enter=確定 / Tab=隣へ)
@@ -9,10 +9,11 @@
 // ==============================================================
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as RKE } from "react";
+import { matchCategories } from "../lib/logic";
 
 interface Props {
   value: string;
-  /** 使用中カテゴリ(文字順) */
+  /** 使用中カテゴリ(呼び出し側で並べたもの) */
   categories: string[];
   onChange: (v: string) => void;
   /** インライン編集で確定するとき(Enter/候補選択/blur) */
@@ -45,9 +46,8 @@ export default function CategoryInput({
   const inline = !!onCommit;
 
   const q = value.trim();
-  // 前方一致(自分自身と同じ文字列は除く)。空なら全件
-  const matches =
-    q === "" ? categories : categories.filter((c) => c.startsWith(q) && c !== q);
+  // 途中一致(頭から一致を先に。自分自身と同じ文字列は除く)。空なら全件
+  const matches = matchCategories(categories, q).filter((c) => c !== q);
 
   useEffect(() => {
     if (autoFocus) {

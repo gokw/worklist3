@@ -237,6 +237,8 @@ export default function Toolbar(p: Props) {
   /** モバイルで絞り込み類を開いているか。毎回閉じた状態から始める */
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [history, setHistory] = useState<string[]>(loadFilterHistory);
+  // タスク名の欄で日本語を変換中の文字(変換中は絞り込みに渡さない。#155)
+  const [composingTitle, setComposingTitle] = useState<string | null>(null);
   const [gcalClientId, setGcalClientId] = useState(() => loadGcalConfig().clientId);
   const [gcalCalendarId, setGcalCalendarId] = useState(() => loadGcalConfig().calendarId);
   const [driveClientId, setDriveClientId] = useState(() => loadGdriveConfig().clientId);
@@ -1191,8 +1193,17 @@ export default function Toolbar(p: Props) {
             list="worklist3-filter-history"
             className="w-52 rounded border border-gray-300 py-1 pl-6 pr-2 text-xs"
             placeholder="タスク名で絞り込み"
-            value={p.titleFilter}
-            onChange={(e) => p.onTitleFilterChange(e.target.value)}
+            value={composingTitle ?? p.titleFilter}
+            // 日本語入力の変換中は絞り込まない(確定してから探す。#155)
+            onChange={(e) => {
+              if ((e.nativeEvent as InputEvent).isComposing) setComposingTitle(e.target.value);
+              else p.onTitleFilterChange(e.target.value);
+            }}
+            onCompositionStart={(e) => setComposingTitle(e.currentTarget.value)}
+            onCompositionEnd={(e) => {
+              setComposingTitle(null);
+              p.onTitleFilterChange(e.currentTarget.value);
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && p.titleFilter.trim()) setHistory(pushFilterHistory(p.titleFilter.trim()));
               if (e.key === "Escape") p.onTitleFilterChange("");

@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import type { Importance, Task } from "../types";
 import { ALL_IMPORTANCES, DERIVED_STATUS_LABELS, REPEAT_UNIT_LABELS } from "../types";
 import { formatDateJa, parseTimeInput } from "../lib/date";
-import { actMin, collectCategories, derivedStatus, planEnd } from "../lib/logic";
+import { actMin, derivedStatus, planEnd } from "../lib/logic";
 import TaskActions, { type TaskActionHandlers } from "./TaskActions";
 import EditableCell, { type FinishReason } from "./EditableCell";
 import CategoryInput from "./CategoryInput";
@@ -53,6 +53,8 @@ export type EditingCell = { id: string; field: EditableField } | null;
 
 interface Props extends TaskActionHandlers {
   tasks: Task[];
+  /** カテゴリ入力の候補。表示中だけでなく全タスクから、よく使う順(#155) */
+  categories: string[];
   /** 選択中のタスクID(選択した順) */
   selectedIds: string[];
   onToggleSelect: (id: string) => void;
@@ -186,6 +188,7 @@ function patchOf(task: Task, field: EditableField, raw: string): Partial<Task> |
 
 export default function TaskTable({
   tasks,
+  categories,
   selectedIds,
   onToggleSelect,
   onRangeSelectTo,
@@ -247,8 +250,6 @@ export default function TaskTable({
     }
   };
 
-  // 使用中カテゴリ(文字順)。インライン候補に使う
-  const categories = collectCategories(tasks);
 
   /** editableなセルを描く小ヘルパー */
   const cell = (

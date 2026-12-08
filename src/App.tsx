@@ -2,7 +2,15 @@
 // worklist3 アプリ本体
 //   状態管理・フィルタ・ショートカットキー・各ダイアログの制御
 // ==============================================================
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  startTransition,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { DoneFilter, LayoutMode, Task, TaskScope, ViewMode, WorkMode } from "./types";
 import { WORK_MODE_LABELS } from "./types";
 import { addToDate, formatDateJa, formatMin, nowHHMM, todayStr } from "./lib/date";
@@ -22,7 +30,6 @@ import {
   postponeTask,
   randomStartCandidates,
   remainMin,
-  suggestCategoryByTitle,
   setSequentialStart,
   startTask,
   toggleWaiting,
@@ -30,6 +37,8 @@ import {
 import { parseClipboardText } from "./lib/clipboard";
 import { buildDiary, diaryLineCount, diaryToHtml, diaryToText } from "./lib/diary";
 import { sortTasks } from "./lib/sort";
+import { SEARCH_RENDER_STEP, compareSearchResults, filterTasks } from "./lib/search";
+import { buildCategorySuggester, rankCategories } from "./lib/categoryIndex";
 import { exportTasksAsJson, migrateTask, repository, tasksToCsv } from "./lib/storage";
 import { decodeBackupBytes, gzipSupported } from "./lib/gzip";
 
@@ -790,8 +799,10 @@ export default function App() {
    * 「/」で始まったら正規表現のつもりとみなし、閉じていない・不正なうちは絞り込まない
    * (打ちかけの "/^報" がリテラル検索になって0件になると使いづらいため)
    */
+  // 打っている最中に全期間の一覧を作り直して入力が詰まらないよう、判定は一歩遅れの値で行う(#155)
+  const deferredTitleFilter = useDeferredValue(titleFilter);
   const titleMatcher = useMemo(() => {
-    const q = titleFilter.trim();
+    const q = deferredTitleFilter.trim();
     if (!q) return null;
     if (q.startsWith("/")) {
       const re = /^\/(.+)\/([gimsuy]*)$/.exec(q);
@@ -805,7 +816,7 @@ export default function App() {
     }
     const lower = q.toLowerCase();
     return (title: string) => title.toLowerCase().includes(lower);
-  }, [titleFilter]);
+  }, [deferredTitleFilter]);
 
   /** 今の期間ビューに含まれるタスクか(一覧の絞り込みと「重複行へ飛ぶ」で共用) */
   const matchesPeriod = useCallback(
@@ -833,30 +844,29 @@ export default function App() {
     [viewMode, selectedDate, customFrom, customTo]
   );
 
-  // 集中表示(#151)以外の絞り込みを通ったもの。集中表示で隠れる件数はここから数える
-  const filteredTasks = useMemo(() => {
-    // 1. 仕事/個人 と 期間
-    let list = tasks.filter((t) => matchesMode(t) && matchesPeriod(t));
-    // 2. 完了の扱い
-    if (doneFilter === "onlyDone") list = list.filter((t) => !!t.actEnd);
-    // 3. 予定のみ(開始予定時刻が入っているものだけ)
-    if (plannedOnly) list = list.filter((t) => !!t.planStart);
-    // 4. カテゴリ
-    if (categoryFilter) list = list.filter((t) => matchesCategoryFilter(t.category, categoryFilter));
-    // 5. タスク名
-    if (titleMatcher) list = list.filter((t) => titleMatcher(t.title));
-    return list;
-  }, [tasks, matchesMode, matchesPeriod, doneFilter, plannedOnly, categoryFilter, titleMatcher]);
+  // 集中表示(#151)以外の絞り込みを通ったもの。集中表示で隠れる件数はここから数える。
+  // カテゴリかタスク名で絞り込んでいる間は全期間を探す(#155)。中身は lib/search.ts
+  const {
+    list: filteredTasks,
+    searchAll,
+    truncated: searchTruncated,
+  } = useMemo(
+    () =>
+      filterTasks(tasks, { matchesMode, matchesPeriod, doneFilter, plannedOnly, categoryFilter, titleMatcher }),
+    [tasks, matchesMode, matchesPeriod, doneFilter, plannedOnly, categoryFilter, titleMatcher]
+  );
+  // 全期間検索の間は集中表示も外す(完了・低重要度の過去を探せるように。#155)
+  const focusActive = focusOnly && !searchAll;
 
   /** 集中表示で隠れている件数(OFF のときは 0) */
   const focusHiddenCount = useMemo(
-    () => (focusOnly ? filteredTasks.filter(isHiddenByFocus).length : 0),
-    [focusOnly, filteredTasks]
+    () => (focusActive ? filteredTasks.filter(isHiddenByFocus).length : 0),
+    [focusActive, filteredTasks]
   );
 
   const visibleTasks = useMemo(() => {
     // 6. 集中表示: D・時刻なしE・待ちを隠す(#151)
-    const list = focusOnly ? filteredTasks.filter((t) => !isHiddenByFocus(t)) : filteredTasks;
+    const list = focusActive ? filteredTasks.filter((t) => !isHiddenByFocus(t)) : filteredTasks;
     // 日付移動(Ctrl+H/K/L)で日付を動かしている間は、見た目の並びを「ずらす前の順」に固定する(Issue #14)。
     // 窓が閉じたら dateShift が null に戻り、下の通常の並べ替えに切り替わる。
     if (dateShift) {
@@ -875,8 +885,24 @@ export default function App() {
         (a, b) => (pos.get(a.id) ?? Infinity) - (pos.get(b.id) ?? Infinity)
       );
     }
-    return sortTasks(list);
-  }, [tasks, filteredTasks, focusOnly, dateShift]);
+    // 全期間検索の結果は日付の新しい順(#155)
+    return searchAll ? [...list].sort(compareSearchResults) : sortTasks(list);
+  }, [tasks, filteredTasks, focusActive, dateShift, searchAll]);
+
+  // 全期間検索で一度に描く行数(#155)。1000行の描画に約2秒かかるため(#120 C1)、
+  // 結果は少しずつ描く。キーボード操作などの対象は visibleTasks(全件)のまま。
+  const [renderLimit, setRenderLimit] = useState(SEARCH_RENDER_STEP);
+  useEffect(() => setRenderLimit(SEARCH_RENDER_STEP), [searchAll, categoryFilter, titleMatcher]);
+  // カーソルが描いていない行へ進んだら、そこまで描き足す
+  useEffect(() => {
+    if (!searchAll || !focusedId) return;
+    const idx = visibleTasks.findIndex((t) => t.id === focusedId);
+    if (idx >= renderLimit) setRenderLimit(Math.ceil((idx + 1) / SEARCH_RENDER_STEP) * SEARCH_RENDER_STEP);
+  }, [searchAll, focusedId, visibleTasks, renderLimit]);
+  const renderedTasks = useMemo(
+    () => (searchAll && visibleTasks.length > renderLimit ? visibleTasks.slice(0, renderLimit) : visibleTasks),
+    [searchAll, visibleTasks, renderLimit]
+  );
 
   // 実行中(開始実績あり・終了実績なし)のタスク。バナー表示用(#68)。
   // 「いま何をしているか」を見失わないよう、表示フィルタに関わらず全件から拾う。
@@ -895,7 +921,7 @@ export default function App() {
       if (!matchesPeriod(t)) setViewMode("everything"); // 期間から外れているなら全期間へ
       if (doneFilter === "onlyDone" && !t.actEnd) setDoneFilter("all");
       if (plannedOnly && !t.planStart) setPlannedOnly(false);
-      if (focusOnly && isHiddenByFocus(t)) setFocusOnly(false);
+      if (focusActive && isHiddenByFocus(t)) setFocusOnly(false);
       if (!matchesCategoryFilter(t.category, categoryFilter)) setCategoryFilter("");
       if (titleMatcher && !titleMatcher(t.title)) setTitleFilter("");
       setFocusedId(t.id);
@@ -903,7 +929,7 @@ export default function App() {
       // 絞り込みを緩めた直後は再描画が要る。行が実際に出てからスクロールする(下の useEffect)
       pendingRevealId.current = t.id;
     },
-    [mode, matchesPeriod, doneFilter, plannedOnly, focusOnly, categoryFilter, titleMatcher]
+    [mode, matchesPeriod, doneFilter, plannedOnly, focusActive, categoryFilter, titleMatcher]
   );
 
   // revealTask の続き: 対象行が一覧に現れたら画面内へスクロールする
@@ -950,6 +976,10 @@ export default function App() {
   );
 
   const categories = useMemo(() => collectCategories(tasks), [tasks]);
+  // 入力欄の候補は全タスクから「よく使う・最近使った」順(#155)。絞り込みの一覧は文字順のまま
+  const rankedCategories = useMemo(() => rankCategories(tasks, todayStr()), [tasks]);
+  // カテゴリのおすすめの索引。タスクが変わったときだけ作る(#155)
+  const categorySuggester = useMemo(() => buildCategorySuggester(tasks, todayStr()), [tasks]);
   const hasUncategorized = useMemo(() => tasks.some((t) => !t.category), [tasks]);
 
   // 集計は現在表示中のタスク(ビュー・モード・絞込を反映)を対象にする
@@ -2370,9 +2400,27 @@ export default function App() {
           出た後もメインスレッドが塞がって入力を受け付けなかった。
           ダイアログは画面を覆うので、その間ここが空でも見えない。
         */}
+        {/* 全期間検索の案内(#155): 期間を外して探していること・件数・描き足し */}
+        {boot === "full" && searchAll && (
+          <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs text-indigo-900">
+            <span>
+              🔎 全期間から <span className="font-semibold">{visibleTasks.length}件</span>
+              (新しい順)
+            </span>
+            <span className="text-indigo-700/70">
+              カテゴリ・タスク名の絞り込み中は期間{doneFilter === "onlyDone" ? "・完了のみ" : ""}
+              {focusOnly ? "・集中表示" : ""}を外しています
+            </span>
+            {searchTruncated && (
+              <span className="text-amber-700">
+                ⚠ 正規表現の判定に時間がかかったため、途中で打ち切りました
+              </span>
+            )}
+          </div>
+        )}
         {boot !== "full" ? null : isMobile ? (
           <TaskListMobile
-            tasks={visibleTasks}
+            tasks={renderedTasks}
             onStart={actionHandlers.onStart}
             onEnd={actionHandlers.onEnd}
             onEdit={actionHandlers.onEdit}
@@ -2386,7 +2434,8 @@ export default function App() {
           />
         ) : (
         <TaskTable
-          tasks={visibleTasks}
+          tasks={renderedTasks}
+          categories={rankedCategories}
           dense={layout === "tableLight"}
           selectedIds={selectedIds}
           onToggleSelect={toggleSelect}
@@ -2404,6 +2453,16 @@ export default function App() {
           readOnly={!isPrimary}
           {...actionHandlers}
         />
+        )}
+        {boot === "full" && renderedTasks.length < visibleTasks.length && (
+          <div className="my-3 text-center">
+            <button
+              className="rounded border border-gray-300 bg-white px-4 py-1.5 text-sm hover:bg-gray-50"
+              onClick={() => setRenderLimit((n) => n + SEARCH_RENDER_STEP)}
+            >
+              さらに表示({renderedTasks.length} / {visibleTasks.length}件)
+            </button>
+          </div>
         )}
         {/* <TaskCards
           tasks={visibleTasks}
@@ -2426,8 +2485,8 @@ export default function App() {
         <TaskForm
           task={formTask}
           isNew={formIsNew}
-          categories={categories}
-          suggestCategory={(title) => suggestCategoryByTitle(tasks, title)}
+          categories={rankedCategories}
+          suggestCategories={categorySuggester.suggest}
           onSave={(t) => {
             pushUndo(formIsNew ? "追加" : "更新");
             upsert([t]);
@@ -2511,7 +2570,7 @@ export default function App() {
       {bulkOpen && (
         <BulkEditDialog
           count={selectedIds.length}
-          categories={categories}
+          categories={rankedCategories}
           onApply={applyBulk}
           onClose={() => setBulkOpen(false)}
         />
