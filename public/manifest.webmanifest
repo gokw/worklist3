@@ -26,6 +26,15 @@
       "icons": [
         { "src": "/worklist3/shortcut-here-192.png", "sizes": "192x192", "type": "image/png" }
       ]
+    },
+    {
+      "name": "瞑想",
+      "short_name": "瞑想",
+      "description": "瞑想した時間を記録する",
+      "url": "/worklist3/?action=meditate&view=today",
+      "icons": [
+        { "src": "/worklist3/shortcut-meditate-192.png", "sizes": "192x192", "type": "image/png" }
+      ]
     }
   ]
 }

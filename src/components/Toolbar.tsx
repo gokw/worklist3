@@ -27,7 +27,7 @@ interface ToolbarItem {
 
 /** ☰ メニューの見出し分け。並びは toolbarPins の TOOLBAR_ITEM_IDS と同じ */
 const MENU_GROUPS: { heading: string; ids: ToolbarItemId[]; needsSelection?: boolean }[] = [
-  { heading: "作成", ids: ["clipboard", "bulkAdd", "random"] },
+  { heading: "作成", ids: ["clipboard", "bulkAdd", "random", "meditate"] },
   { heading: "選択したタスク", ids: ["sequential", "bulkEdit", "calendar", "delete"], needsSelection: true },
 ];
 
@@ -179,6 +179,8 @@ interface Props {
   onViewDrive: () => void;
   /** 「ここにいる」記録を開く(Issue #86)。モバイルでのみ出す */
   onRecordLocation: () => void;
+  /** 瞑想の記録を開く(#160) */
+  onMeditate: () => void;
   onChooseBackupDir: () => void;
   onReconnectBackupDir: () => void;
   onDisconnectBackupDir: () => void;
@@ -283,6 +285,14 @@ export default function Toolbar(p: Props) {
       title: "今日のタスク(選択中なら選択から)からランダムに1件開始",
       disabled: !!p.readOnly,
       onClick: p.onRandomStart,
+    },
+    meditate: {
+      icon: "🧘",
+      label: "瞑想",
+      title: "瞑想した時間を記録する(個人・カテゴリ「瞑想」)",
+      // 書けない窓でも開ける(開始画面で理由を出す。中断した瞑想の復帰・記録の保留もここから)
+      disabled: false,
+      onClick: p.onMeditate,
     },
     sequential: {
       icon: "⏱",
@@ -438,6 +448,17 @@ export default function Toolbar(p: Props) {
               aria-label="ここにいる記録"
             >
               📍
+            </button>
+          )}
+          {/* 瞑想の記録(#160)。モバイルは 📍 の隣。PC は ☰ メニュー(ピン留め可) */}
+          {p.compact && (
+            <button
+              className={`${iconBtn} text-gray-700`}
+              onClick={p.onMeditate}
+              title="瞑想した時間を記録する"
+              aria-label="瞑想"
+            >
+              🧘
             </button>
           )}
           {/* ここから先は選択操作やPC上のアプリ(Teams/Outlook)を前提にした機能。

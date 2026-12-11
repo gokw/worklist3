@@ -13,6 +13,7 @@ export const TOOLBAR_ITEM_IDS = [
   "clipboard",
   "bulkAdd",
   "random",
+  "meditate", // 瞑想の記録(#160)
   // 選択が必要な操作(#43)
   "sequential",
   "bulkEdit",

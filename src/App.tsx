@@ -122,6 +122,8 @@ import ImportResultDialog, { type ImportResult } from "./components/ImportResult
 import ImportModeDialog, { type ImportMode } from "./components/ImportModeDialog";
 import TaskListMobile from "./components/TaskListMobile";
 import LocationRecordDialog from "./components/LocationRecordDialog";
+import MeditationDialog from "./components/MeditationDialog";
+import { PENDING_KEY, SESSION_KEY, parsePending, parseSession } from "./lib/meditation";
 import RestoreFromDriveDialog, {
   type RestoreChoice,
 } from "./components/RestoreFromDriveDialog";
@@ -135,6 +137,14 @@ const urlInit = readUrlSettings();
  * 何が起きなかったのか分からない。使えない事情はダイアログ自身が説明する。
  */
 const startupAction = readStartupAction();
+/** 瞑想が終わらないまま閉じていたか(#160)。開き直したら復帰画面を出す */
+const meditationInterrupted = (() => {
+  try {
+    return parseSession(localStorage.getItem(SESSION_KEY)) !== null;
+  } catch {
+    return false;
+  }
+})();
 
 /** undoできる窓の長さ(ms)。トースト表示中=この間だけ元に戻せる。Issue #14 */
 const UNDO_WINDOW_MS = 6000;
@@ -217,6 +227,10 @@ export default function App() {
 
   /** 「ここにいる」記録のダイアログを開いているか(Issue #86) */
   const [locationOpen, setLocationOpen] = useState(startupAction === "here");
+  // 瞑想の記録(#160)。ショートカットから来たとき・瞑想を中断したまま閉じていたときは最初から開く
+  const [meditationOpen, setMeditationOpen] = useState(
+    startupAction === "meditate" || meditationInterrupted
+  );
 
   /**
    * 起動直後の段取り(#120)。
@@ -234,7 +248,7 @@ export default function App() {
    * 返して記録が弾かれるため、後ろへ回してはいけない。
    */
   const [boot, setBoot] = useState<"urgent" | "full">(
-    startupAction === "here" ? "urgent" : "full"
+    startupAction === "here" || startupAction === "meditate" || meditationInterrupted ? "urgent" : "full"
   );
 
   /**
@@ -249,10 +263,10 @@ export default function App() {
    * 描いている最中でも操作を先に処理できる(記録直後の固まりを避ける)。
    */
   useEffect(() => {
-    if (boot === "full" || locationOpen) return;
+    if (boot === "full" || locationOpen || meditationOpen) return;
     const id = requestAnimationFrame(() => startTransition(() => setBoot("full")));
     return () => cancelAnimationFrame(id);
-  }, [boot, locationOpen]);
+  }, [boot, locationOpen, meditationOpen]);
 
   // ダイアログ状態
   const [formTask, setFormTask] = useState<Task | null>(null);
@@ -1041,6 +1055,91 @@ export default function App() {
     },
     [ensureWritable, pushUndo, upsert, showToast, revealTask]
   );
+
+  // ---------- 瞑想の記録(#160) ----------
+  /** いま書き込めるか(トーストは出さない。ensureWritable の判定だけ) */
+  const writableNow = useCallback(
+    () =>
+      !viewingRef.current &&
+      !(batonRef.current.enabled && batonRef.current.role === "guest") &&
+      isPrimaryRef.current,
+    []
+  );
+  /** 書き込めない理由(開始画面に出す)。書けるなら null */
+  const meditationReadOnlyReason = viewing
+    ? "いまは Drive の内容を見ているだけです。上部の〔編集を有効にする〕で切り替えてから始めてください"
+    : baton.enabled && baton.role === "guest"
+      ? "この端末は読み取り専用です。上部の〔読み込んで、この端末で更新する〕で切り替えてから始めてください"
+      : !isPrimary
+        ? "この窓は読み取り専用です。上部の〔この窓で編集〕で切り替えてから始めてください"
+        : null;
+
+  const readPending = () => {
+    try {
+      return parsePending(localStorage.getItem(PENDING_KEY));
+    } catch {
+      return [];
+    }
+  };
+  const writePending = (list: Task[]) => {
+    try {
+      if (list.length === 0) localStorage.removeItem(PENDING_KEY);
+      else localStorage.setItem(PENDING_KEY, JSON.stringify(list));
+    } catch {
+      /* 保存できなければ、この窓の中だけで持つことになる */
+    }
+  };
+
+  /** 記録を保存する。書けないときは未保存として取っておき false を返す */
+  const handleMeditationRecord = useCallback(
+    (task: Task) => {
+      if (!writableNow()) {
+        writePending([...readPending().filter((t) => t.id !== task.id), task]);
+        return false;
+      }
+      commitPendingUndo();
+      setTasks((prev) => [...prev, task]);
+      return true;
+    },
+    [writableNow, commitPendingUndo]
+  );
+  /** 保存済み(または未保存で取ってある)記録を更新する */
+  const handleMeditationUpdate = useCallback(
+    (task: Task) => {
+      const pending = readPending();
+      if (pending.some((t) => t.id === task.id)) {
+        writePending(pending.map((t) => (t.id === task.id ? task : t)));
+        return;
+      }
+      if (!writableNow()) {
+        writePending([...pending, task]); // 書けなくなっていたら取っておく(後で上書き保存)
+        return;
+      }
+      setTasks((prev) => prev.map((t) => (t.id === task.id ? task : t)));
+    },
+    [writableNow]
+  );
+  /** 記録を消す(誤タップで瞑想に戻る・記録を削除) */
+  const handleMeditationDelete = useCallback(
+    (id: string) => {
+      writePending(readPending().filter((t) => t.id !== id));
+      if (writableNow()) setTasks((prev) => prev.filter((t) => t.id !== id));
+    },
+    [writableNow]
+  );
+  // 書けるようになったら、未保存の記録を保存する
+  useEffect(() => {
+    if (!writableNow()) return;
+    const pending = readPending();
+    if (pending.length === 0) return;
+    writePending([]);
+    setTasks((prev) => {
+      const map = new Map(prev.map((t) => [t.id, t]));
+      for (const t of pending) map.set(t.id, t);
+      return [...map.values()];
+    });
+    showToast(`保存していなかった瞑想の記録を${pending.length}件保存しました`);
+  }, [isPrimary, baton, viewing, writableNow, showToast]);
 
   const handleBulkAdd = useCallback(
     (rows: ParsedRow[]) => {
@@ -1943,6 +2042,7 @@ export default function App() {
           importResult ||
           importFile ||
           calSyncResult ||
+          meditationOpen ||
           helpOpen;
         if (!anyModal && (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT")) {
           e.preventDefault();
@@ -1967,6 +2067,7 @@ export default function App() {
         importResult ||
         importFile ||
         calSyncResult ||
+        meditationOpen || // 瞑想中は一覧のショートカットを効かせない(#160)
         helpOpen // 閉じる操作はヘルプ側が持つ(Esc / ? / クリック)
       )
         return;
@@ -2179,6 +2280,7 @@ export default function App() {
     importFile,
     calSyncResult,
     helpOpen,
+    meditationOpen,
     openNewForm,
     handleClipboardImport,
     visibleTasks,
@@ -2288,6 +2390,7 @@ export default function App() {
         onRestoreFromDrive={() => setRestorePurpose("import")}
         onViewDrive={() => setRestorePurpose("view")}
         onRecordLocation={() => setLocationOpen(true)}
+        onMeditate={() => setMeditationOpen(true)}
         onChooseBackupDir={() => void chooseBackupDir(tasks)}
         onReconnectBackupDir={() => void reconnectBackupDir(tasks)}
         onDisconnectBackupDir={() => void disconnectBackupDir()}
@@ -2580,6 +2683,15 @@ export default function App() {
           defaultDate={selectedDate}
           onRegister={handleBulkAdd}
           onClose={() => setBulkAddOpen(false)}
+        />
+      )}
+      {meditationOpen && (
+        <MeditationDialog
+          readOnlyReason={meditationReadOnlyReason}
+          onRecord={handleMeditationRecord}
+          onUpdateRecord={handleMeditationUpdate}
+          onDeleteRecord={handleMeditationDelete}
+          onClose={() => setMeditationOpen(false)}
         />
       )}
       {locationOpen && (

@@ -52,11 +52,12 @@ export interface UrlSettings {
  * 起動時に1回だけ行う操作(#105)。
  * スマートフォンのブックマークから「さっと起動、さっと記録」するための入口。
  */
-export type StartupAction = "here" | undefined;
+export type StartupAction = "here" | "meditate" | undefined;
 
 /** クエリ文字列から起動時の操作を読む。純粋関数なのでテスト対象 */
 export function parseStartupAction(search: string): StartupAction {
-  return new URLSearchParams(search).get("action") === "here" ? "here" : undefined;
+  const a = new URLSearchParams(search).get("action");
+  return a === "here" || a === "meditate" ? a : undefined; // meditate は瞑想の記録(#160)
 }
 
 /** 現在のURLから起動時の操作を読む */
