@@ -34,7 +34,7 @@ export const MAX_MS = MAX_MIN * 60_000;
 /** 開始直後にタップを受け付けない時間(置くときの指の触れ対策) */
 export const TAP_GUARD_MS = 3000;
 /** 目標時間のよく使う値(分) */
-export const TARGET_PRESETS = [0, 5, 10, 15, 20, 30] as const;
+export const TARGET_PRESETS = [0, 1, 2, 3, 5, 7, 10, 15] as const;
 
 /** 開始画面の設定(前回の値を覚える) */
 export interface MeditationSettings {
