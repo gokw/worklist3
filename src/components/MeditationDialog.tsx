@@ -448,12 +448,13 @@ export default function MeditationDialog({
             />
             <span className="text-sm text-gray-500">分</span>
           </div>
-          <div className="mb-4 flex flex-wrap gap-1">
+          {/* 折り返さず、行の幅を均等に分け合う(端末の文字サイズを大きくしても1行のまま) */}
+          <div className="mb-4 flex gap-1">
             {TARGET_PRESETS.map((m) => (
               <button
                 key={m}
                 type="button"
-                className={`min-w-[2.25rem] rounded-full border px-2 py-1 text-sm ${
+                className={`min-w-0 flex-1 whitespace-nowrap rounded-full border px-0 py-1 text-sm ${
                   clampTarget(Number(targetText || "0")) === m
                     ? "border-indigo-500 bg-indigo-50 text-indigo-700"
                     : "border-gray-300 text-gray-600"
