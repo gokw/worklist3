@@ -9,6 +9,10 @@ describe("parseStartupAction", () => {
     expect(parseStartupAction("?mode=personal&action=here")).toBe("here");
   });
 
+  it("action=meditate を読む(瞑想の記録 #160)", () => {
+    expect(parseStartupAction("?action=meditate&view=today")).toBe("meditate");
+  });
+
   it("指定が無ければ undefined", () => {
     expect(parseStartupAction("")).toBeUndefined();
     expect(parseStartupAction("?mode=personal")).toBeUndefined();
