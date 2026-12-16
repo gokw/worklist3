@@ -103,9 +103,26 @@ export default function TaskForm({
       return { ...d, links };
     });
 
+  // 時刻欄に不正な文字(2500 や桁不足)が残っているか(#168)。残っていたら保存しない
+  type TimeKey = "planStart" | "actStart" | "actEnd";
+  // 描画を待たずに保存側から読めるよう ref で持つ(打った直後の Ctrl+Enter でも正しく判定する)
+  const invalidTimes = useRef<Partial<Record<TimeKey, boolean>>>({});
+  const [showTimeErrors, setShowTimeErrors] = useState(false);
+  const timeValidity = useMemo(() => {
+    const make = (k: TimeKey) => (valid: boolean) => {
+      invalidTimes.current = { ...invalidTimes.current, [k]: !valid };
+    };
+    return { planStart: make("planStart"), actStart: make("actStart"), actEnd: make("actEnd") };
+  }, []);
+
   const submit = () => {
     if (draft.title.trim() === "") {
       alert("タスク名を入力してください");
+      return;
+    }
+    if (Object.values(invalidTimes.current).some(Boolean)) {
+      setShowTimeErrors(true);
+      alert("時刻は数字4桁(例 0930)で入力してください。赤枠の欄を直してください");
       return;
     }
     onSave({
@@ -230,6 +247,8 @@ export default function TaskForm({
               className={inputCls}
               value={draft.planStart}
               onChange={(v) => set("planStart", v)}
+              onValidityChange={timeValidity.planStart}
+              showError={showTimeErrors}
             />
             <p className="mt-0.5 text-[11px] text-gray-400">数字4桁(例 0930)</p>
           </div>
@@ -519,6 +538,8 @@ export default function TaskForm({
                 className={inputCls}
                 value={draft.actStart}
                 onChange={(v) => set("actStart", v)}
+                onValidityChange={timeValidity.actStart}
+                showError={showTimeErrors}
               />
             </div>
             <div>
@@ -527,6 +548,8 @@ export default function TaskForm({
                 className={inputCls}
                 value={draft.actEnd}
                 onChange={(v) => set("actEnd", v)}
+                onValidityChange={timeValidity.actEnd}
+                showError={showTimeErrors}
               />
             </div>
           </div>
