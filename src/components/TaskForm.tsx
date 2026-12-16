@@ -8,6 +8,8 @@ import { ALL_IMPORTANCES, REPEAT_UNIT_LABELS, SCOPE_LABELS, WEEKDAY_LABELS } fro
 import TimeField from "./TimeField";
 import EstimateInput from "./EstimateInput";
 import CategoryInput from "./CategoryInput";
+import { todayStr } from "../lib/date";
+import { dateHint, dateKeyAction, shiftDate } from "../lib/formDate";
 
 interface Props {
   task: Task;
@@ -70,6 +72,19 @@ export default function TaskForm({
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, [onClose, draft, repeatOn, repeat]);
+
+  // 日付キー(#166): 一覧と同じ Ctrl+H=前日 / K=今日 / L=翌日。
+  // フォーカスがどこにあっても効くよう window で受け、ブラウザ既定(履歴・検索・アドレスバー)より優先する
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const action = dateKeyAction(e);
+      if (!action) return;
+      e.preventDefault();
+      setDraft((d) => ({ ...d, date: shiftDate(d.date, action, todayStr()) }));
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
 
   const set = <K extends keyof Task>(key: K, value: Task[K]) =>
     setDraft((d) => ({ ...d, [key]: value }));
@@ -144,7 +159,12 @@ export default function TaskForm({
               value={draft.date ?? ""}
               onChange={(e) => set("date", e.target.value || undefined)}
             />
-            <p className="mt-0.5 text-[11px] text-gray-400">空=毎日の一覧に表示</p>
+            <p
+              className="mt-0.5 text-[11px] text-gray-400"
+              title="Ctrl+H=前日 / Ctrl+K=今日 / Ctrl+L=翌日"
+            >
+              {dateHint(draft.date, todayStr()) ?? "空=毎日の一覧に表示"}
+            </p>
           </div>
           <div>
             <label className={labelCls}>待ち</label>
@@ -539,7 +559,7 @@ export default function TaskForm({
             <button
               className="rounded bg-blue-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-blue-700"
               onClick={submit}
-              title="Ctrl+Enter でも保存できます"
+              title="Ctrl+Enter でも保存できます(日付は Ctrl+H=前日 / Ctrl+K=今日 / Ctrl+L=翌日)"
             >
               保存 (Ctrl+Enter)
             </button>
