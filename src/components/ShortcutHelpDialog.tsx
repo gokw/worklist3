@@ -42,6 +42,14 @@ const GLOBAL_KEYS: [string, string][] = [
   ["Esc", "ダイアログ・セル編集を閉じる(複数選択中は選択を解除)"],
 ];
 
+// 詳細(編集)画面の中で効くキー(#166)
+const FORM_KEYS: [string, string][] = [
+  ["Ctrl + H / L", "日付を前日 / 翌日へ(空なら今日から)"],
+  ["Ctrl + K", "日付を今日へ"],
+  ["Ctrl + Enter", "保存"],
+  ["Esc", "閉じる(未保存なら確認)"],
+];
+
 // GitHubリンク(Issue #44)。リポジトリ / コミット一覧 / 該当ビルドのコミット。
 const REPO_URL = "https://github.com/gokw/worklist3";
 const COMMITS_URL = `${REPO_URL}/commits/main/`;
@@ -113,6 +121,10 @@ export default function ShortcutHelpDialog({ onClose }: Props) {
           <div>
             <p className="mb-1 text-[11px] font-semibold text-gray-400">全体の操作</p>
             {GLOBAL_KEYS.map(([k, d]) => (
+              <KeyRow key={k} k={k} desc={d} />
+            ))}
+            <p className="mb-1 mt-3 text-[11px] font-semibold text-gray-400">詳細(編集)画面</p>
+            {FORM_KEYS.map(([k, d]) => (
               <KeyRow key={k} k={k} desc={d} />
             ))}
             <p className="mt-3 text-[11px] leading-relaxed text-gray-400">
