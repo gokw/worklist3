@@ -14,6 +14,7 @@ import {
 import type { DoneFilter, LayoutMode, Task, TaskScope, ViewMode, WorkMode } from "./types";
 import { WORK_MODE_LABELS } from "./types";
 import { addToDate, formatDateJa, formatMin, nowHHMM, todayStr } from "./lib/date";
+import { expectedEndLabel, minutesOfDay, showsExpectedEnd, totalRemainAt } from "./lib/expectedEnd";
 import {
   actMin,
   collectCategories,
@@ -29,7 +30,6 @@ import {
   planEnd,
   postponeTask,
   randomStartCandidates,
-  remainMin,
   setSequentialStart,
   startTask,
   toggleWaiting,
@@ -996,15 +996,31 @@ export default function App() {
   const categorySuggester = useMemo(() => buildCategorySuggester(tasks, todayStr()), [tasks]);
   const hasUncategorized = useMemo(() => tasks.some((t) => !t.category), [tasks]);
 
+  // 現在時刻(分)。残りと終了予定(#164)のため、分の変わり目ごとに進める
+  const [nowMin, setNowMin] = useState(() => minutesOfDay(new Date()));
+  useEffect(() => {
+    let id: number | undefined;
+    const tick = () => {
+      const d = new Date();
+      setNowMin(minutesOfDay(d));
+      id = window.setTimeout(tick, 60_000 - (d.getSeconds() * 1000 + d.getMilliseconds()) + 50);
+    };
+    tick();
+    return () => window.clearTimeout(id);
+  }, []);
+
   // 集計は現在表示中のタスク(ビュー・モード・絞込を反映)を対象にする
-  const totals = useMemo(
-    () => ({
+  // 残りは実行中タスクの経過を引く(#164)。終了予定は今日ビューで今日を表示中のときだけ
+  const totals = useMemo(() => {
+    const remain = totalRemainAt(visibleTasks, nowMin);
+    const showEnd = showsExpectedEnd({ viewMode, selectedDate, today: todayStr(), searchAll });
+    return {
       estimate: visibleTasks.filter((t) => !t.actEnd).reduce((s, t) => s + t.estimateMin, 0),
       actual: visibleTasks.reduce((s, t) => s + (actMin(t) ?? 0), 0),
-      remain: visibleTasks.reduce((s, t) => s + remainMin(t), 0),
-    }),
-    [visibleTasks]
-  );
+      remain,
+      expectedEnd: showEnd ? (expectedEndLabel(remain, nowMin) ?? "―") : undefined,
+    };
+  }, [visibleTasks, nowMin, viewMode, selectedDate, searchAll]);
 
   // ---------- タスク操作 ----------
   // 新規タスクの既定 scope = 今のビュー(すべてビューのときは仕事)

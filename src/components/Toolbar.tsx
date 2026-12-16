@@ -188,7 +188,8 @@ interface Props {
   /** ◯分だけバックアップ警告を止める(Issue #20) */
   onSnoozeBackup: (minutes: number) => void;
   onClearBackupSnooze: () => void;
-  totals: { estimate: number; actual: number; remain: number };
+  /** expectedEnd: 終了予定の表示文字列(#164)。出さないときは undefined */
+  totals: { estimate: number; actual: number; remain: number; expectedEnd?: string };
   /** ショートカット一覧(=最終更新日)を開く。スマホは?キーが無いのでボタンで開けるように(Issue #41) */
   onOpenHelp: () => void;
   /** 読み取り専用(別窓が書き手のとき)。作成・変更系ボタンを無効化する。#57 */
@@ -422,6 +423,7 @@ export default function Toolbar(p: Props) {
           <span className="ml-2 text-xs text-gray-500">
             見積 {formatMin(p.totals.estimate) || "0m"} / 実績 {formatMin(p.totals.actual) || "0m"} /
             残り {formatMin(p.totals.remain) || "0m"}
+            {p.totals.expectedEnd !== undefined && <> / 終了予定 {p.totals.expectedEnd}</>}
           </span>
         )}
 
