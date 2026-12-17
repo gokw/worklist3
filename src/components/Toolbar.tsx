@@ -943,9 +943,10 @@ export default function Toolbar(p: Props) {
                         p.onBackupNow();
                         setDataMenuOpen(false);
                       }}
-                      title="保留中のときも、これで控えを最新の内容に上書きできます"
+                      title="保留中のときも、これで控えを最新の内容に上書きできます(Ctrl+S は保留中は書きません)"
                     >
                       ⤓ 今すぐバックアップ
+                      {!p.compact && <span className="ml-1 text-[11px] text-gray-400">(Ctrl+S)</span>}
                     </button>
                     <button
                       className="block w-full px-3 py-1.5 text-left text-sm text-gray-700 hover:bg-gray-100"

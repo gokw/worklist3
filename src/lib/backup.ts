@@ -302,8 +302,15 @@ async function ensureStillOwner(tasks: Task[]): Promise<boolean> {
   return false;
 }
 
-/** ミラー+日次コピーを書く。force=true でサニティガードを無視(ユーザーの明示操作) */
-async function writeBackup(tasks: Task[], force: boolean): Promise<void> {
+/**
+ * ミラー+日次コピーを書く。
+ *   skipGuard: サニティガードを無視する(💾メニューの「今すぐバックアップ」だけ)
+ *   explicit : ユーザーの明示操作。Drive の権限切れを黙って保留せず、その場で結果を返す
+ */
+async function writeBackup(
+  tasks: Task[],
+  opts: { skipGuard: boolean; explicit: boolean }
+): Promise<void> {
   if (!state.connected) return;
 
   // 手番制ON のときは、書く直前に「まだ自分が更新側か」を確かめる(#91 §4.6)。
@@ -311,7 +318,7 @@ async function writeBackup(tasks: Task[], force: boolean): Promise<void> {
   // ミラーへ書くと他端末の系譜を壊すので、ここは必ず書き込みより前に通す。
   if (!(await ensureStillOwner(tasks))) return;
 
-  const reason = force ? "" : guardReason(tasks.length, prevCount());
+  const reason = opts.skipGuard ? "" : guardReason(tasks.length, prevCount());
   if (reason) {
     reportProblem(reason);
     return;
@@ -324,8 +331,8 @@ async function writeBackup(tasks: Task[], force: boolean): Promise<void> {
       // §3-5(#96): Drive のトークン失効は、まず「次のユーザー操作での無音取り直し」に
       // 賭けて黙って保留する(スナップショットは pending に戻す)。警告を出すのは、
       // その取り直しも失敗して「人の操作でしか直らない」と確定してから。
-      // force(ユーザーの明示操作)のときは保留せず、その場で結果を返す。
-      if (!force && current.id === "gdrive" && !awaitingGestureRenewal) {
+      // 明示操作(explicit)のときは保留せず、その場で結果を返す。
+      if (!opts.explicit && current.id === "gdrive" && !awaitingGestureRenewal) {
         awaitingGestureRenewal = true;
         if (!pending) pending = tasks;
         return;
@@ -372,7 +379,7 @@ async function flush(): Promise<void> {
   pending = null;
   writing = true;
   try {
-    await writeBackup(tasks, false);
+    await writeBackup(tasks, { skipGuard: false, explicit: false });
   } finally {
     writing = false;
     if (pending) void flush(); // 書き込み中に来た変更を拾う
@@ -394,8 +401,35 @@ export async function backupNow(tasks: Task[]): Promise<void> {
   if (!state.connected) return;
   window.clearTimeout(flushTimer);
   pending = null;
-  await writeBackup(tasks, true);
+  await writeBackup(tasks, { skipGuard: true, explicit: true });
   if (!state.problem) notify(`バックアップしました(${tasks.length}件)`);
+}
+
+/** Ctrl+S の結果(#170) */
+export type GuardedBackupResult =
+  | { kind: "ok"; count: number }
+  | { kind: "notConnected" }
+  | { kind: "guarded"; reason: string }
+  | { kind: "failed"; problem: string };
+
+/**
+ * Ctrl+S による即時バックアップ(#170)。backupNow と違い**サニティガードは効かせたまま**。
+ * 反射的に押されがちなキーなので、壊れた直後の1回で控え(今日の日次を含む)を潰さない。
+ * 強制的に上書きできるのは、今までどおり💾メニューの〔今すぐバックアップ〕だけ。
+ * 明示操作なので、Drive の権限切れは黙って保留せずその場で取り直す。
+ */
+export async function backupWithGuard(tasks: Task[]): Promise<GuardedBackupResult> {
+  if (!state.connected) return { kind: "notConnected" };
+  // 止めるときは保留中の変更(pending)を残す。自動の経路が同じ判定で扱い続ける
+  const reason = guardReason(tasks.length, prevCount());
+  if (reason) {
+    reportProblem(reason);
+    return { kind: "guarded", reason };
+  }
+  window.clearTimeout(flushTimer);
+  pending = null;
+  await writeBackup(tasks, { skipGuard: false, explicit: true });
+  return state.problem ? { kind: "failed", problem: state.problem } : { kind: "ok", count: tasks.length };
 }
 
 /**
@@ -552,7 +586,7 @@ export async function setBackupCompress(on: boolean, tasks: Task[]): Promise<voi
   if (state.connected) {
     // 先に新形式で書き切ってから、旧形式を片付ける。
     // 逆順だと、書き込みに失敗したときに控えが1つも無い瞬間ができる。
-    await writeBackup(tasks, true);
+    await writeBackup(tasks, { skipGuard: true, explicit: true });
     if (!state.problem) {
       await current
         .removeStaleMirror()
