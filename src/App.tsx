@@ -14,6 +14,7 @@ import {
 import type { DoneFilter, LayoutMode, Task, TaskScope, ViewMode, WorkMode } from "./types";
 import { WORK_MODE_LABELS } from "./types";
 import { addToDate, formatDateJa, formatMin, nowHHMM, todayStr } from "./lib/date";
+import { isSaveKey, quickBackupBlockReason, quickBackupMessage } from "./lib/quickBackup";
 import { expectedEndLabel, minutesOfDay, showsExpectedEnd, totalRemainAt } from "./lib/expectedEnd";
 import {
   actMin,
@@ -47,6 +48,7 @@ const LS_EXPORT_GZIP = "worklist3.export.gzip";
 import {
   type BackupState,
   backupNow,
+  backupWithGuard,
   chooseBackupDir,
   clearBackupSnooze,
   disconnectBackupDir,
@@ -2037,8 +2039,48 @@ export default function App() {
   );
 
   // ---------- ショートカットキー ----------
+  // Ctrl+S: 安全装置(サニティガード)付きの即時バックアップ(#170)。
+  // 💾メニューの〔今すぐバックアップ〕と違い、0件・急減のときは書かずに保留を知らせる
+  const handleQuickBackup = useCallback(async () => {
+    const block = quickBackupBlockReason({
+      viewing: !!viewingRef.current,
+      batonGuest: batonRef.current.enabled && batonRef.current.role === "guest",
+      isPrimary: isPrimaryRef.current,
+      connected: getBackupState().connected,
+    });
+    if (block) {
+      showToast(block);
+      return;
+    }
+    showToast(quickBackupMessage(await backupWithGuard(tasksRef.current)));
+  }, [showToast]);
+
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      // Ctrl(⌘)+S(#170): ブラウザの「ページを保存」は常に止める。
+      // ダイアログ表示中は何もしない(詳細画面は自分で「タスクの保存」にする)。
+      // 入力欄にフォーカスがあっても効かせるため、入力中の判定より前に見る
+      if (isSaveKey(e)) {
+        e.preventDefault();
+        const anyDialog =
+          formTask ||
+          interruptTarget ||
+          startTarget ||
+          endTarget ||
+          memoTarget ||
+          seqOpen ||
+          bulkOpen ||
+          bulkAddOpen ||
+          importResult ||
+          importFile ||
+          calSyncResult ||
+          meditationOpen ||
+          locationOpen ||
+          restorePurpose ||
+          helpOpen;
+        if (!anyDialog) void handleQuickBackup();
+        return;
+      }
       // 入力中・ダイアログ表示中は無効
       const tag = (e.target as HTMLElement)?.tagName;
       // Esc: 絞り込み検索などの入力欄にフォーカスがあるとショートカットが効かない。
@@ -2297,6 +2339,9 @@ export default function App() {
     calSyncResult,
     helpOpen,
     meditationOpen,
+    locationOpen,
+    restorePurpose,
+    handleQuickBackup,
     openNewForm,
     handleClipboardImport,
     visibleTasks,

@@ -10,6 +10,7 @@ import EstimateInput from "./EstimateInput";
 import CategoryInput from "./CategoryInput";
 import { todayStr } from "../lib/date";
 import { dateHint, dateKeyAction, shiftDate } from "../lib/formDate";
+import { isSaveKey } from "../lib/quickBackup";
 
 interface Props {
   task: Task;
@@ -75,8 +76,15 @@ export default function TaskForm({
 
   // 日付キー(#166): 一覧と同じ Ctrl+H=前日 / K=今日 / L=翌日。
   // フォーカスがどこにあっても効くよう window で受け、ブラウザ既定(履歴・検索・アドレスバー)より優先する
+  // Ctrl(⌘)+S はタスクの保存(Ctrl+Enter と同じ。#170)。最新の submit を呼ぶため ref 経由
+  const submitRef = useRef<() => void>(() => {});
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
+      if (isSaveKey(e)) {
+        e.preventDefault();
+        submitRef.current();
+        return;
+      }
       const action = dateKeyAction(e);
       if (!action) return;
       e.preventDefault();
@@ -133,6 +141,8 @@ export default function TaskForm({
       updatedAt: new Date().toISOString(),
     });
   };
+
+  submitRef.current = submit;
 
   const toggleWeekday = (w: number) => {
     const cur = repeat.weekdays ?? [];
@@ -209,7 +219,7 @@ export default function TaskForm({
             placeholder="やること・やりたいことを自由に書き出す"
           />
           <p className="mt-0.5 text-[11px] text-gray-400">
-            <kbd>Ctrl</kbd>+<kbd>Enter</kbd> で保存 / <kbd>Esc</kbd> で閉じる
+            <kbd>Ctrl</kbd>+<kbd>Enter</kbd>(<kbd>Ctrl</kbd>+<kbd>S</kbd>)で保存 / <kbd>Esc</kbd> で閉じる
           </p>
         </div>
 
@@ -582,7 +592,7 @@ export default function TaskForm({
             <button
               className="rounded bg-blue-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-blue-700"
               onClick={submit}
-              title="Ctrl+Enter でも保存できます(日付は Ctrl+H=前日 / Ctrl+K=今日 / Ctrl+L=翌日)"
+              title="Ctrl+Enter / Ctrl+S でも保存できます(日付は Ctrl+H=前日 / Ctrl+K=今日 / Ctrl+L=翌日)"
             >
               保存 (Ctrl+Enter)
             </button>
